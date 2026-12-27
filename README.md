@@ -24,7 +24,18 @@ After changing any app file, raise `VERSION` in `sw.js`, or phones will keep the
 - `sold: "pack"`: priced per pack of `packQty` `packUnit`. A blank unit means items.
 - `cupG`: grams in a 250 ml cup.
 
-To update prices, change only `price`, `source` (a web address) and `checked`, plus the file's `updated` date. A price may change only if it moved by more than 5% and at most 50%. Ignore specials. Then check it against the previous copy:
+Prices with a web source come from the staple pages of [Weekly Shop](https://weeklyshop.au), which records Coles and Woolworths prices each Wednesday.
+
+### Updating prices
+
+1. Look only at items whose `source` is a web address, and open that page. Wait a second or two between pages, and stop if the site's `robots.txt` no longer allows `/prices/`.
+2. In the table "Exact packs and a common unit basis", take the Coles and Woolworths products with the same pack size (or the per-kg price for loose items; `Garlic` is per 60 g bulb; for `Milk`, use the 2 L fresh milk table). Skip Aldi.
+3. Use the regular price, never a special. If a product is on special, use its "recorded regular" price or the latest non-special price in the page's history. Skip prices last checked more than 60 days ago.
+4. The new price is the average of the two stores, or the one that is available, rounded to 5 cents.
+5. Change it only if it moved by more than 5% and at most 50%. Leave larger moves alone and report them.
+6. Change only `price` and `checked` (the date the site checked it), plus the file's `updated` date. If nothing moved, change nothing.
+
+Then check it against the previous copy:
 
     git show HEAD:prices.json > /tmp/old-prices.json
     npm run check-prices -- prices.json /tmp/old-prices.json

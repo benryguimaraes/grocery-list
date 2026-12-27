@@ -105,11 +105,12 @@ test('accepts the price file and rejects bad ones', () => {
 });
 
 test('price updates must move more than 5% and at most 50%, with a source', () => {
+  const base = { updated: '2027-01-01', items: [{ name: 'Oats', price: 2.5, sold: 'pack', packQty: 500, packUnit: 'g', source: 'estimate', checked: '2027-01-01' }] };
   const update = (price, more = {}) => {
-    const d = structuredClone(data);
+    const d = structuredClone(base);
     d.updated = '2027-01-15';
-    Object.assign(d.items.find((p) => p.name === 'Rolled oats' /* $2.50 */), { price, source: 'https://example.com', checked: '2027-01-15', ...more });
-    return L.priceUpdateProblems(data, d);
+    Object.assign(d.items[0], { price, source: 'https://example.com', checked: '2027-01-15', ...more });
+    return L.priceUpdateProblems(base, d);
   };
   assert.deepEqual(update(2.7), []);
   assert.deepEqual(update(3.75), []);

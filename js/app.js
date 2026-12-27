@@ -284,7 +284,7 @@ function editPrice(item) {
       commit({ myPrices: rest }, 'Your price was removed');
     };
     return [sheetHead(`Price of ${item.name}`, close, 'Cancel'),
-      h('p', { class: 'soft' }, !now ? 'This item has no built-in price.' : now.mine ? 'You set this price.' : 'This is a rough estimate, not a live price.'),
+      h('p', { class: 'soft' }, !now ? 'This item has no built-in price.' : now.mine ? 'You set this price.' : /^http/.test(now.source) ? `Regular price seen on ${niceDate(now.checked)}, not a live price.` : 'This is a rough estimate that hasn\'t been checked.'),
       h('form', { class: 'stack', onsubmit: submit }, field('Price ($)', price), field('Sold as', sold), pack, each, error,
         h('div', { class: 'row' }, h('button', { class: 'main' }, 'Save my price'), now?.mine && button('Remove my price', reset, 'danger')))];
   });
