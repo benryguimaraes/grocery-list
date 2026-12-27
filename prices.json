@@ -78,7 +78,7 @@
     {"name": "Chicken mince", "aliases": ["ground chicken", "minced chicken"], "price": 12, "sold": "kg", "source": "estimate", "checked": "2026-12-27"},
     {"name": "Lamb mince", "aliases": ["ground lamb"], "price": 18, "sold": "kg", "source": "estimate", "checked": "2026-12-27"},
     {"name": "Turkey mince", "aliases": ["ground turkey"], "price": 16, "sold": "kg", "source": "estimate", "checked": "2026-12-27"},
-    {"name": "Chicken breast", "aliases": ["chicken breast fillet"], "price": 13.25, "sold": "kg", "eachG": 250, "source": "https://weeklyshop.au/prices/chicken-breast", "checked": "2026-12-23"},
+    {"name": "Chicken breast", "aliases": ["chicken breast fillet"], "price": 12, "sold": "kg", "eachG": 250, "source": "https://weeklyshop.au/prices/chicken-breast", "checked": "2026-12-23"},
     {"name": "Chicken thighs", "aliases": ["chicken thigh fillet"], "price": 15, "sold": "kg", "eachG": 130, "source": "estimate", "checked": "2026-12-27"},
     {"name": "Chicken drumsticks", "price": 5, "sold": "kg", "eachG": 130, "source": "estimate", "checked": "2026-12-27"},
     {"name": "Chicken wings", "price": 6, "sold": "kg", "eachG": 90, "source": "estimate", "checked": "2026-12-27"},
