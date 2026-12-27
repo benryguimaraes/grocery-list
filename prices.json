@@ -150,7 +150,7 @@
     {"name": "Caster sugar", "price": 3, "sold": "pack", "packQty": 1, "packUnit": "kg", "cupG": 220, "source": "estimate", "checked": "2026-12-27"},
     {"name": "Brown sugar", "price": 2.5, "sold": "pack", "packQty": 500, "packUnit": "g", "cupG": 200, "source": "estimate", "checked": "2026-12-27"},
     {"name": "Icing sugar", "aliases": ["powdered sugar", "confectioners sugar"], "price": 2.2, "sold": "pack", "packQty": 500, "packUnit": "g", "cupG": 130, "source": "estimate", "checked": "2026-12-27"},
-    {"name": "Baking powder", "price": 2.55, "sold": "pack", "packQty": 125, "packUnit": "g", "source": "https://weeklyshop.au/prices/baking-powder", "checked": "2026-12-23"},
+    {"name": "Baking powder", "price": 2.85, "sold": "pack", "packQty": 125, "packUnit": "g", "source": "https://weeklyshop.au/prices/baking-powder", "checked": "2026-12-23"},
     {"name": "Bicarb soda", "aliases": ["baking soda", "bicarbonate of soda"], "price": 2.8, "sold": "pack", "packQty": 500, "packUnit": "g", "source": "https://weeklyshop.au/prices/baking-soda", "checked": "2026-12-23"},
     {"name": "Yeast", "aliases": ["dry yeast", "dried yeast", "instant yeast"], "price": 2.5, "sold": "pack", "packQty": 56, "packUnit": "g", "source": "estimate", "checked": "2026-12-27"},
     {"name": "Vanilla extract", "aliases": ["vanilla", "vanilla essence"], "price": 5, "sold": "pack", "packQty": 50, "packUnit": "ml", "source": "estimate", "checked": "2026-12-27"},
