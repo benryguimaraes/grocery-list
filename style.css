@@ -124,3 +124,4 @@ body.locked { overflow: hidden; }
 .add .main, .ing .del { flex: none; }
 .stack > button.main, .step > button { width: 100%; }
 .plainlist + button { margin-top: 12px; }
+.inside:focus { outline: none; }

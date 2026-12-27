@@ -82,7 +82,7 @@ function saveQuietly(change) {
 function sheet(build, { full = false, onclose } = {}) {
   const el = h('dialog', { class: full ? 'full' : 'sheet' });
   const close = () => el.close();
-  el.append(h('div', { class: 'inside stack' }, build(close)));
+  el.append(h('div', { class: 'inside stack', tabIndex: -1, autofocus: true }, build(close)));
   el.addEventListener('close', () => {
     el.remove();
     document.body.classList.toggle('locked', !!document.querySelector('dialog'));
@@ -195,7 +195,7 @@ function totalBox() {
   return h('div', { class: 'total' },
     h('div', { class: 'line' }, h('span', {}, 'Estimated total'), h('strong', {}, formatMoney(total))),
     missing.length > 0 && h('p', {}, `Not included: ${missing.join(', ')}`),
-    h('p', {}, pricesUpdated ? `Typical prices, updated ${niceDate(pricesUpdated)}. Specials not included.` : 'Built-in prices are not available yet.'));
+    h('p', {}, pricesUpdated ? `Rough prices from ${niceDate(pricesUpdated)}. Specials not included.` : 'Built-in prices are not available yet.'));
 }
 
 function itemRow(item) {
@@ -284,7 +284,7 @@ function editPrice(item) {
       commit({ myPrices: rest }, 'Your price was removed');
     };
     return [sheetHead(`Price of ${item.name}`, close, 'Cancel'),
-      h('p', { class: 'soft' }, !now ? 'This item has no built-in price.' : now.mine ? 'You set this price.' : 'This is a typical price, not a live one.'),
+      h('p', { class: 'soft' }, !now ? 'This item has no built-in price.' : now.mine ? 'You set this price.' : 'This is a rough estimate, not a live price.'),
       h('form', { class: 'stack', onsubmit: submit }, field('Price ($)', price), field('Sold as', sold), pack, each, error,
         h('div', { class: 'row' }, h('button', { class: 'main' }, 'Save my price'), now?.mine && button('Remove my price', reset, 'danger')))];
   });
@@ -607,7 +607,7 @@ function settingsView() {
       : h('p', { class: 'soft' }, 'You haven\'t added any. The built-in sections are always available.'),
     button('Add section', () => askSection(() => render())),
     h('h3', {}, 'Prices'),
-    h('p', { class: 'soft' }, `${pricesUpdated ? `Built-in prices were updated ${niceDate(pricesUpdated)}.` : 'Built-in prices are not available yet.'} They are typical Australian supermarket prices, not live ones. You have set ${mine} of your own. Tap a price in your list to change it.`),
+    h('p', { class: 'soft' }, `${pricesUpdated ? `Built-in prices are from ${niceDate(pricesUpdated)}.` : 'Built-in prices are not available yet.'} They are rough estimates of Australian supermarket prices, not live ones. You have set ${mine} of your own. Tap a price in your list to change it.`),
     h('h3', {}, 'Help'),
     button('Show the import guide', tutorial),
     h('h3', {}, 'Your data'),
