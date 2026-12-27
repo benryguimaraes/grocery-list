@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as L from '../js/logic.js';
+import { tidy } from '../js/store.js';
+
+const item = (name, qty, unit = '', extra = {}) => ({ id: name, name, qty, unit, section: 'Other', checked: false, ...extra });
+const data = JSON.parse(readFileSync(new URL('../prices.json', import.meta.url)));
+const index = L.indexPrices(data);
+const cost = (name, qty, unit = '', mine = {}) => L.estimateCost(item(name, qty, unit), L.findPrice(name, index, mine));
+const price = (name) => data.items.find((p) => p.name === name).price;
+
+test('scales a recipe down and up', () => {
+  const r = { serves: 4, ingredients: [item('Mince', 500, 'g'), item('Eggs', 3), item('Salt', null)] };
+  assert.deepEqual(L.scaleRecipe(r, 1).map((i) => i.qty), [125, 0.75, null]);
+  assert.deepEqual(L.scaleRecipe(r, 10).map((i) => i.qty), [1250, 7.5, null]);
+});
+
+test('shows at most two decimals but keeps precision', () => {
+  assert.equal(L.formatQty(0.75, ''), '0.75');
+  assert.equal(L.formatQty(1 / 3, 'cups'), '0.33 cup');
+  assert.equal(L.formatQty(2, 'cups'), '2 cups');
+  assert.equal(L.formatNumber(0.001), '<0.01');
+  assert.equal(L.scaleQty(L.scaleQty(1, 3, 1), 1, 3), 1);
+});
+
+test('reads quantities', () => {
+  for (const [s, n] of [['2', 2], ['0,5', 0.5], ['.5', 0.5], ['1/2', 0.5], ['1 1/2', 1.5], ['1½', 1.5], ['', null]]) assert.equal(L.parseQty(s), n, s);
+  for (const s of ['0', '-1', 'abc', '1/0', '1.2.3', 0, Infinity]) assert.ok(Number.isNaN(L.parseQty(s)), String(s));
+});
+
+test('combines matching items', () => {
+  let l = L.addToList([], item('Rice', 200, 'g'));
+  l = L.addToList(l, item('rice ', 100, 'g'));
+  assert.deepEqual([l.length, l[0].qty, l[0].unit], [1, 300, 'g']);
+  assert.deepEqual(L.addAmounts({ qty: 900, unit: 'g' }, { qty: 0.2, unit: 'kg' }), { qty: 1.1, unit: 'kg' });
+  assert.deepEqual(L.addAmounts({ qty: 0.2, unit: 'L' }, { qty: 100, unit: 'ml' }), { qty: 300, unit: 'ml' });
+  assert.equal(L.addToList([item('Tomatoes', 2)], item('tomato', 1))[0].qty, 3);
+  assert.equal(L.addToList([item('Salt', null)], item('salt', 1, 'tsp'))[0].unit, 'tsp');
+});
+
+test('keeps apart what cannot be combined', () => {
+  assert.equal(L.addToList([item('Rice', 200, 'g')], item('Rice', 1, 'cups')).length, 2);
+  assert.equal(L.addAmounts({ qty: 1, unit: 'g' }, { qty: 1, unit: 'ml' }), null);
+  const l = L.addToList([item('Rice', 200, 'g', { checked: true })], item('Rice', 100, 'g'));
+  assert.deepEqual(l.map((i) => i.qty), [200, 100]);
+});
+
+test('groups in shop order with checked items last', () => {
+  const g = L.groupItems([
+    item('Soap', 1, '', { section: 'Household' }), item('A', 1, '', { section: 'Veg', checked: true }),
+    item('B', 1, '', { section: 'Veg' }), item('Dog food', 1, '', { section: 'Pets' }), item('Lost', 1, '', { section: 'Gone' }),
+  ], ['Pets']);
+  assert.deepEqual(g.map((x) => [x.section, x.items.map((i) => i.name).join()]),
+    [['Veg', 'B,A'], ['Household', 'Soap'], ['Pets', 'Dog food'], ['Other', 'Lost']]);
+});
+
+test('estimates whole packs and loose weight', () => {
+  assert.equal(cost('Eggs', 0.75), price('Eggs'));
+  assert.equal(cost('Eggs', 13), 2 * price('Eggs'));
+  assert.equal(cost('Beef mince', 125, 'g'), price('Beef mince') / 8);
+  assert.equal(cost('Rice', 1000, 'g'), price('White rice'));
+  assert.equal(cost('Rice', 1100, 'g'), 2 * price('White rice'));
+  assert.equal(cost('Milk', 2), 2 * price('Milk'));
+  assert.equal(cost('Soy sauce', 2, 'tbs'), price('Soy sauce'));
+  assert.equal(cost('Salt', null), price('Salt'));
+  assert.equal(cost('Tinned tomatoes (400 g tin)', 2), 2 * price('Tinned tomatoes'));
+  assert.equal(cost('Fresh basil', 1), price('Basil'));
+});
+
+test('does not guess a price', () => {
+  assert.equal(cost('Unicorn steak', 1), null);
+  assert.equal(cost('Coconut water', 1), null);
+  assert.equal(cost('constructor', 1), null);
+  assert.equal(cost('Beef mince', 1), null); // no weight for "one mince"
+  const t = L.estimateTotal([item('Eggs', 1), item('Unicorn steak', 1)], index, {});
+  assert.deepEqual([t.total, t.missing], [price('Eggs'), ['Unicorn steak']]);
+});
+
+test("the user's price wins and survives a price update", () => {
+  const mine = { [L.nameKey('Eggs')]: { price: 9, sold: 'pack', packQty: 6, packUnit: '' } };
+  assert.equal(cost('eggs', 7, '', mine), 18);
+  const updated = structuredClone(data);
+  updated.items.find((p) => p.name === 'Eggs').price = 99;
+  assert.equal(L.estimateCost(item('Eggs', 1), L.findPrice('Eggs', L.indexPrices(updated), mine)), 9);
+});
+
+test('every built-in price gives an estimate for a typical line', () => {
+  for (const p of data.items) {
+    const unit = p.sold === 'kg' ? 'kg' : p.packUnit;
+    assert.ok(L.estimateCost(item(p.name, p.packQty || 1, unit), L.findPrice(p.name, index)) > 0, p.name);
+  }
+});
+
+test('accepts the price file and rejects bad ones', () => {
+  assert.deepEqual(L.priceFileProblems(data), []);
+  const bad = (change) => { const d = structuredClone(data); change(d); return L.priceFileProblems(d).length; };
+  assert.ok(bad((d) => { d.items[0].price = '4'; }));
+  assert.ok(bad((d) => { d.items[0].price = -1; }));
+  assert.ok(bad((d) => { d.items[0].sold = 'box'; }));
+  assert.ok(bad((d) => { d.items[1].name = d.items[0].name; }));
+  assert.ok(bad((d) => { d.updated = 'soon'; }));
+  assert.ok(bad((d) => { d.items = []; }));
+  assert.ok(L.priceFileProblems(null).length);
+});
+
+test('price updates must move more than 5% and at most 50%, with a source', () => {
+  const update = (price, more = {}) => {
+    const d = structuredClone(data);
+    d.updated = '2027-01-15';
+    Object.assign(d.items.find((p) => p.name === 'Rolled oats' /* $2.50 */), { price, source: 'https://example.com', checked: '2027-01-15', ...more });
+    return L.priceUpdateProblems(data, d);
+  };
+  assert.deepEqual(update(2.7), []);
+  assert.deepEqual(update(3.75), []);
+  assert.match(update(2.6)[0], /not more than 5%/);
+  assert.match(update(4)[0], /over 50%/);
+  assert.match(update(2.8, { source: 'estimate' })[0], /web source/);
+  assert.match(update(2.8, { packQty: 1 })[0], /only price/);
+  const fewer = structuredClone(data);
+  fewer.items.pop();
+  assert.ok(L.priceUpdateProblems(data, fewer).length);
+});
+
+test('keeps what is usable from damaged saved data', () => {
+  const s = tidy({ items: [null, { name: 'Milk', qty: 'x', unit: 'zz' }, { name: 5 }], recipes: 'no', customSections: [1, 'Pets'], myPrices: { egg: { price: -1 } } });
+  assert.deepEqual([s.items.length, s.items[0].qty, s.items[0].unit, s.recipes, s.customSections, s.myPrices], [1, null, '', [], ['Pets'], {}]);
+  assert.equal(tidy([]).items.length, 0);
+});

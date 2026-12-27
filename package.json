@@ -1,0 +1,11 @@
+{
+  "name": "grocery-list",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test tests/*.test.js",
+    "e2e": "node tests/e2e.cjs",
+    "check-prices": "node scripts/check-prices.js"
+  }
+}

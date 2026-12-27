@@ -1,0 +1,126 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f5f1; --card: #fff; --ink: #1e2420; --soft: #5d665f; --line: #dfddd5;
+  --accent: #1f6b45; --accent-soft: #e3efe7; --danger: #a92f22; --warn: #fff1cf;
+  --tabs: calc(56px + env(safe-area-inset-bottom));
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overflow-wrap: anywhere;
+}
+main {
+  max-width: 640px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 14px) max(16px, env(safe-area-inset-right)) calc(var(--tabs) + 84px) max(16px, env(safe-area-inset-left));
+}
+h1 { font-size: 30px; line-height: 1.15; margin: 0; letter-spacing: -.02em; }
+h2 { font-size: 21px; line-height: 1.25; margin: 0; }
+h3 { font-size: 16px; margin: 22px 0 6px; }
+p { margin: 8px 0; }
+.soft { color: var(--soft); font-size: 15px; }
+.error { color: var(--danger); font-weight: 600; }
+.error:empty { display: none; }
+a { color: var(--accent); }
+
+/* Controls: 16px or larger, so iOS doesn't zoom in on focus */
+button, input, select, textarea { font: inherit; color: inherit; }
+input:not([type=checkbox]):not([type=file]), select, textarea {
+  width: 100%; min-width: 0; min-height: 46px; padding: 9px 11px;
+  background: var(--card); border: 1px solid #b9bab2; border-radius: 9px;
+}
+textarea { min-height: 110px; resize: vertical; }
+select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(-45deg, transparent 50%, var(--soft) 50%);
+  background-size: 6px 6px; background-position: right 15px center, right 9px center; background-repeat: no-repeat; padding-right: 26px; }
+label { display: block; }
+label > span { display: block; font-size: 14px; color: var(--soft); margin: 0 0 4px; }
+.check { display: flex; align-items: center; gap: 12px; min-height: 46px; }
+.check > span { font-size: 17px; color: var(--ink); margin: 0; flex: 1; }
+input[type=checkbox] { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+button { min-height: 46px; padding: 9px 15px; border: 1px solid #b9bab2; border-radius: 9px; background: var(--card); cursor: pointer; touch-action: manipulation; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.plain { border-color: transparent; background: none; color: var(--accent); font-weight: 600; padding-inline: 8px; }
+button.danger { color: var(--danger); }
+button:active { opacity: .7; }
+:focus-visible { outline: 3px solid #5aa37d; outline-offset: 2px; }
+.row { display: flex; gap: 8px; align-items: end; }
+.row > * { flex: 1; }
+.row > .fixed { flex: none; }
+.stack > * + * { margin-top: 12px; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+
+/* List */
+.add { display: grid; grid-template-columns: 1fr 1fr 1.7fr; gap: 8px; margin-bottom: 14px; }
+.add .name { grid-column: 1 / -1; display: flex; gap: 8px; }
+.add .error { grid-column: 1 / -1; margin: 0; }
+.total { background: var(--accent-soft); border-radius: 12px; padding: 12px 14px; }
+.total strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.total .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.total p { margin: 4px 0 0; font-size: 14px; color: #44514a; }
+.group h2 { font-size: 16px; margin: 20px 0 6px; }
+.lines { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.lines li { display: flex; align-items: center; min-height: 54px; }
+.lines li + li { border-top: 1px solid var(--line); }
+.tick { padding: 14px 10px 14px 14px; display: flex; }
+.lines .text { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 9px 4px; border-radius: 6px; }
+.lines .text small { display: block; color: var(--soft); font-size: 15px; }
+.done .text { color: var(--soft); text-decoration: line-through; }
+.lines .price { border: 0; background: none; padding: 9px 6px; font-variant-numeric: tabular-nums; font-size: 15px; color: var(--soft); flex: none; }
+.lines .price.none { color: var(--accent); }
+.lines .del { border: 0; background: none; flex: none; width: 46px; padding: 0; color: var(--soft); font-size: 22px; line-height: 1; }
+.empty { text-align: center; color: var(--soft); padding: 44px 12px; }
+
+/* Recipes */
+.cards { display: grid; gap: 10px; }
+.card { width: 100%; text-align: left; padding: 14px 16px; border-color: var(--line); border-radius: 12px; }
+.card strong { display: block; font-size: 18px; }
+.photo { width: 100%; max-height: 300px; object-fit: cover; border-radius: 12px; display: block; }
+.plainlist { list-style: none; margin: 0; padding: 0; }
+.plainlist li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.plainlist .amount { color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plainlist .check { flex: 1; }
+.pre { white-space: pre-wrap; }
+.ing { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr 1.7fr; }
+.ing + .ing { margin-top: 10px; }
+.ing .name { grid-column: 1 / -1; display: flex; gap: 8px; }
+.ing .del { flex: none; width: 46px; padding: 0; font-size: 22px; line-height: 1; color: var(--soft); }
+.stepper { display: flex; gap: 8px; }
+.stepper button { flex: none; width: 50px; font-size: 22px; padding: 0; }
+.stepper input { text-align: center; }
+.notes { background: var(--warn); border-radius: 10px; padding: 10px 14px; margin: 0; }
+.notes li { margin-left: 16px; }
+
+/* Sheets */
+dialog { border: 0; padding: 0; background: var(--bg); color: inherit; width: 100%; max-width: 640px; }
+dialog::backdrop { background: rgb(20 28 23 / .45); }
+dialog.sheet { margin: auto auto 0; border-radius: 16px 16px 0 0; max-height: 92dvh; }
+dialog.full { margin: 0 auto; height: 100dvh; max-height: none; }
+dialog > .inside { padding: 14px max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 24px) max(16px, env(safe-area-inset-left)); }
+dialog.full > .inside { padding-top: calc(env(safe-area-inset-top) + 10px); }
+body.locked { overflow: hidden; }
+
+/* Tutorial */
+.step { display: grid; gap: 14px; align-content: start; }
+.picture { background: var(--accent-soft); border-radius: 14px; padding: 18px; display: grid; gap: 10px; pointer-events: none; }
+.fake { background: var(--card); border: 1px solid #b9bab2; border-radius: 9px; padding: 10px 12px; font-size: 15px; }
+.fake.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; text-align: center; }
+.fake.code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; white-space: pre-wrap; }
+.dots { display: flex; gap: 7px; justify-content: center; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: #c3c8c1; }
+.dots i.on { background: var(--accent); }
+
+/* Bars */
+#tabs { position: fixed; inset: auto 0 0; display: flex; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 2; }
+#tabs button { flex: 1; min-height: 55px; border: 0; border-radius: 0; background: none; color: var(--soft); font-weight: 600; font-size: 16px; }
+#tabs button[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
+#toast { position: fixed; z-index: 3; left: 12px; right: 12px; bottom: calc(var(--tabs) + 12px); max-width: 480px; margin: 0 auto; background: #26302a; color: #fff; border-radius: 12px; padding: 5px 6px 5px 16px; min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#toast button { background: none; border: 0; color: #a9e2c0; font-weight: 700; flex: none; }
+#notice { background: var(--warn); padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; }
+.section { margin-top: 16px; }
+.serves { width: 84px; }
+.add .main, .ing .del { flex: none; }
+.stack > button.main, .step > button { width: 100%; }
+.plainlist + button { margin-top: 12px; }

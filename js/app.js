@@ -1,0 +1,656 @@
+// Screens and interaction. All user and pasted text goes in as text, never as HTML.
+import {
+  UNITS, OTHER, allSections, newId, nameKey, plainKey, parseQty, formatNumber, formatQty, formatMoney,
+  addToList, groupItems, scaleRecipe, indexPrices, findPrice, estimateCost, estimateTotal, priceFileProblems,
+} from './logic.js';
+import { load, save, getPhoto, savePhoto, shrinkPhoto, dropUnusedPhotos } from './store.js';
+import { buildRequest, readReply, safeLink, SAMPLE_TEXT, SAMPLE_REPLY } from './import.js';
+
+const $ = (id) => document.getElementById(id);
+const loaded = load();
+let state = loaded.state;
+let tab = 'List';
+let prices = new Map();
+let pricesUpdated = '';
+
+// ---------- Helpers ----------
+
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat().filter((c) => c != null && c !== false));
+  return el;
+}
+
+const button = (label, onclick, cls = '', extra = {}) =>
+  h('button', { type: 'button', class: cls, onclick, ...extra }, label);
+
+const field = (label, control) => h('label', {}, h('span', {}, label), control);
+
+function notice(message) {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+}
+
+let toastTimer;
+function hideToast() {
+  clearTimeout(toastTimer);
+  $('toast').hidden = true;
+}
+function toast(message, undo) {
+  hideToast();
+  $('toast').replaceChildren(h('span', {}, message), undo ? button('Undo', undo) : '');
+  $('toast').hidden = false;
+  toastTimer = setTimeout(hideToast, undo ? 8000 : 4000);
+}
+
+/** Applies a change, saves it and redraws. */
+function commit(change, message, canUndo = false) {
+  hideToast(); // an older Undo would discard this newer change
+  const before = state;
+  state = { ...state, ...change };
+  store();
+  render();
+  if (message) {
+    toast(message, canUndo && (() => {
+      hideToast();
+      state = before;
+      store();
+      render();
+    }));
+  }
+}
+
+function store() {
+  notice(save(state) ? '' : 'Your last change could not be saved. Your phone may be out of storage.');
+}
+
+/** Saves a change without redrawing, so whatever is being typed is kept. */
+function saveQuietly(change) {
+  hideToast(); // an older Undo would discard this newer change
+  state = { ...state, ...change };
+  store();
+}
+
+/** Opens a sheet. `build(close)` returns its contents. */
+function sheet(build, { full = false, onclose } = {}) {
+  const el = h('dialog', { class: full ? 'full' : 'sheet' });
+  const close = () => el.close();
+  el.append(h('div', { class: 'inside stack' }, build(close)));
+  el.addEventListener('close', () => {
+    el.remove();
+    document.body.classList.toggle('locked', !!document.querySelector('dialog'));
+    onclose?.();
+  });
+  document.body.append(el);
+  document.body.classList.add('locked');
+  el.showModal();
+  return el;
+}
+
+const sheetHead = (title, close, label = 'Close') =>
+  h('div', { class: 'head' }, h('h2', {}, title), button(label, close, 'plain'));
+
+const unitSelect = (value) => {
+  const el = h('select', { 'aria-label': 'Unit' }, UNITS.map((u) => h('option', { value: u }, u || 'unit')));
+  el.value = value;
+  return el;
+};
+
+const qtyInput = (qty, placeholder = '') => h('input', {
+  type: 'text', inputMode: 'decimal', autocomplete: 'off', 'aria-label': 'Quantity',
+  placeholder, value: qty == null ? '' : formatNumber(qty),
+});
+
+/** Reads a quantity box, keeping the full precision of a value that wasn't touched. */
+function readQty(input, original = null) {
+  if (original != null && input.value === formatNumber(original)) return original;
+  return parseQty(input.value);
+}
+const BAD_QTY = 'Enter the quantity as a number above 0, such as 2 or 0.5.';
+
+function sectionSelect(value) {
+  const NEW = '\u0000new';
+  const el = h('select', { 'aria-label': 'Section' });
+  let last = value;
+  const fill = (chosen) => {
+    const names = allSections(state.customSections);
+    last = names.includes(chosen) ? chosen : OTHER;
+    el.replaceChildren(...names.map((s) => h('option', { value: s }, s)), h('option', { value: NEW }, 'Add section…'));
+    el.value = last;
+  };
+  el.addEventListener('change', () => {
+    if (el.value !== NEW) { last = el.value; return; }
+    el.value = last;
+    askSection((name) => { fill(name); el.dispatchEvent(new Event('change')); });
+  });
+  fill(value);
+  return el;
+}
+
+function askSection(done) {
+  sheet((close) => {
+    const name = h('input', { type: 'text', maxLength: 40, autocomplete: 'off' });
+    const error = h('p', { class: 'error', role: 'alert' });
+    const submit = (e) => {
+      e.preventDefault();
+      const value = name.value.trim().replace(/\s+/g, ' ');
+      if (!value) { error.textContent = 'Enter a section name.'; return; }
+      if (allSections(state.customSections).some((s) => s.toLowerCase() === value.toLowerCase())) {
+        error.textContent = 'That section already exists.';
+        return;
+      }
+      saveQuietly({ customSections: [...state.customSections, value] });
+      close();
+      done(value);
+    };
+    return [sheetHead('Add section', close, 'Cancel'),
+      h('form', { class: 'stack', onsubmit: submit }, field('Section name', name), error, h('button', { class: 'main' }, 'Add section'))];
+  });
+}
+
+// ---------- List ----------
+
+function listView() {
+  const name = h('input', { type: 'text', placeholder: 'Add an item', 'aria-label': 'Item name', maxLength: 120, autocomplete: 'off', enterKeyHint: 'done' });
+  const qty = qtyInput(null, 'Qty 1');
+  const unit = unitSelect('');
+  const section = sectionSelect(state.lastSection);
+  const error = h('p', { class: 'error', role: 'alert' });
+  section.addEventListener('change', () => saveQuietly({ lastSection: section.value }));
+  const add = (e) => {
+    e.preventDefault();
+    if (!name.value.trim()) { error.textContent = 'Enter an item name.'; name.focus(); return; }
+    const amount = readQty(qty) ?? (unit.value ? NaN : 1);
+    if (Number.isNaN(amount)) { error.textContent = BAD_QTY; qty.focus(); return; }
+    commit({
+      items: addToList(state.items, { name: name.value, qty: amount, unit: unit.value, section: section.value }),
+      lastSection: section.value,
+    });
+    document.querySelector('.add input')?.focus();
+  };
+
+  const groups = groupItems(state.items, state.customSections);
+  const checked = state.items.some((i) => i.checked);
+  return [
+    h('div', { class: 'head' }, h('h1', {}, 'Groceries'),
+      checked && button('Clear checked', () => commit({ items: state.items.filter((i) => !i.checked) }, 'Checked items cleared', true), 'plain')),
+    h('form', { class: 'add', onsubmit: add },
+      h('div', { class: 'name' }, name, h('button', { class: 'main' }, 'Add')), qty, unit, section, error),
+    state.items.length ? totalBox() : h('p', { class: 'empty' }, 'Your list is empty. Add an item above, or add a recipe\'s ingredients from Recipes.'),
+    groups.map((g) => h('section', { class: 'group' }, h('h2', {}, g.section), h('ul', { class: 'lines' }, g.items.map(itemRow)))),
+  ];
+}
+
+const niceDate = (d) => new Date(d + 'T00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+
+function totalBox() {
+  const { total, missing } = estimateTotal(state.items, prices, state.myPrices);
+  return h('div', { class: 'total' },
+    h('div', { class: 'line' }, h('span', {}, 'Estimated total'), h('strong', {}, formatMoney(total))),
+    missing.length > 0 && h('p', {}, `Not included: ${missing.join(', ')}`),
+    h('p', {}, pricesUpdated ? `Typical prices, updated ${niceDate(pricesUpdated)}. Specials not included.` : 'Built-in prices are not available yet.'));
+}
+
+function itemRow(item) {
+  const cost = estimateCost(item, findPrice(item.name, prices, state.myPrices));
+  const amount = formatQty(item.qty, item.unit);
+  return h('li', { class: item.checked ? 'done' : '' },
+    h('label', { class: 'tick' }, h('input', {
+      type: 'checkbox', checked: item.checked, 'aria-label': item.name,
+      onchange: () => commit({ items: state.items.map((i) => (i.id === item.id ? { ...i, checked: !i.checked } : i)) }),
+    })),
+    button([item.name, amount && h('small', {}, amount)], () => editItem(item), 'text'),
+    button(cost == null ? 'Add price' : formatMoney(cost), () => editPrice(item), cost == null ? 'price none' : 'price',
+      { 'aria-label': cost == null ? `Add price for ${item.name}` : `Price of ${item.name}, ${formatMoney(cost)}` }),
+    button('×', () => commit({ items: state.items.filter((i) => i.id !== item.id) }, `${item.name} deleted`, true), 'del', { 'aria-label': `Delete ${item.name}` }));
+}
+
+function editItem(item) {
+  sheet((close) => {
+    const name = h('input', { type: 'text', value: item.name, maxLength: 120, autocomplete: 'off' });
+    const qty = qtyInput(item.qty);
+    const unit = unitSelect(item.unit);
+    const section = sectionSelect(item.section);
+    const error = h('p', { class: 'error', role: 'alert' });
+    const submit = (e) => {
+      e.preventDefault();
+      if (!name.value.trim()) { error.textContent = 'Enter an item name.'; return; }
+      const amount = readQty(qty, item.qty);
+      if (Number.isNaN(amount) || (amount == null && unit.value)) { error.textContent = BAD_QTY; return; }
+      const change = { name: name.value.trim(), qty: amount, unit: unit.value, section: section.value };
+      close();
+      commit({ items: state.items.map((i) => (i.id === item.id ? { ...i, ...change } : i)) });
+    };
+    return [sheetHead('Edit item', close, 'Cancel'), h('form', { class: 'stack', onsubmit: submit },
+      field('Name', name), h('div', { class: 'row' }, field('Quantity', qty), field('Unit', unit)),
+      field('Section', section), error, h('button', { class: 'main' }, 'Save'))];
+  });
+}
+
+function editPrice(item) {
+  const now = findPrice(item.name, prices, state.myPrices);
+  sheet((close) => {
+    const start = now || { price: null, sold: 'pack', packQty: item.unit ? null : 1, packUnit: ['kg', 'g', 'ml', 'L'].includes(item.unit) ? item.unit : '' };
+    const price = h('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: start.price == null ? '' : start.price.toFixed(2) });
+    const sold = h('select', {}, h('option', { value: 'pack' }, 'A pack or each'), h('option', { value: 'kg' }, 'Loose, per kg'));
+    sold.value = start.sold;
+    const packQty = qtyInput(start.packQty);
+    const packUnit = h('select', { 'aria-label': 'Pack unit' }, [['', 'items'], 'g', 'kg', 'ml', 'L'].map((u) => h('option', { value: [u].flat()[0] }, [u].flat().at(-1))));
+    packUnit.value = start.packUnit ?? '';
+    const eachG = qtyInput(start.eachG);
+    const pack = h('div', { class: 'row' }, field('Pack size', packQty), field('Unit', packUnit));
+    const each = field('Weight of one, in g (if you count them)', eachG);
+    const show = () => { pack.hidden = sold.value === 'kg'; each.hidden = sold.value !== 'kg'; };
+    sold.addEventListener('change', show);
+    show();
+    const error = h('p', { class: 'error', role: 'alert' });
+    const submit = (e) => {
+      e.preventDefault();
+      const cost = parseQty(price.value.replace('$', ''));
+      if (!cost || cost > 1000) { error.textContent = 'Enter a price between $0 and $1000.'; return; }
+      const mine = { price: cost, sold: sold.value };
+      if (now?.cupG) mine.cupG = now.cupG;
+      if (sold.value === 'pack') {
+        const size = readQty(packQty, start.packQty);
+        if (!size) { error.textContent = 'Enter the pack size, such as 500 g or 1 item.'; return; }
+        Object.assign(mine, { packQty: size, packUnit: packUnit.value });
+        if (now?.eachG) mine.eachG = now.eachG;
+      } else {
+        const weight = readQty(eachG, start.eachG);
+        if (Number.isNaN(weight)) { error.textContent = 'Enter the weight of one as a number, or leave it blank.'; return; }
+        if (weight) mine.eachG = weight;
+      }
+      if (estimateCost(item, mine) == null) {
+        error.textContent = sold.value === 'kg'
+          ? 'Your list counts this item, so enter the weight of one.'
+          : `Your list has ${formatQty(item.qty, item.unit)}, so give the pack size as a weight or volume.`;
+        return;
+      }
+      close();
+      commit({ myPrices: { ...state.myPrices, [nameKey(item.name)]: mine } }, 'Price saved');
+    };
+    const reset = () => {
+      const rest = { ...state.myPrices };
+      delete rest[nameKey(item.name)];
+      delete rest[plainKey(item.name)];
+      close();
+      commit({ myPrices: rest }, 'Your price was removed');
+    };
+    return [sheetHead(`Price of ${item.name}`, close, 'Cancel'),
+      h('p', { class: 'soft' }, !now ? 'This item has no built-in price.' : now.mine ? 'You set this price.' : 'This is a typical price, not a live one.'),
+      h('form', { class: 'stack', onsubmit: submit }, field('Price ($)', price), field('Sold as', sold), pack, each, error,
+        h('div', { class: 'row' }, h('button', { class: 'main' }, 'Save my price'), now?.mine && button('Remove my price', reset, 'danger')))];
+  });
+}
+
+// ---------- Recipes ----------
+
+function recipesView() {
+  const sorted = [...state.recipes].sort((a, b) => a.name.localeCompare(b.name));
+  return [
+    h('div', { class: 'head' }, h('h1', {}, 'Recipes')),
+    h('div', { class: 'row' }, button('Import with Claude', () => openImport(), 'main'), button('Type it in', () => recipeForm())),
+    h('div', { class: 'cards section' }, sorted.length
+      ? sorted.map((r) => button([h('strong', {}, r.name), h('span', { class: 'soft' }, `Serves ${formatNumber(r.serves)} · ${r.ingredients.length} ingredient${r.ingredients.length === 1 ? '' : 's'}`)], () => showRecipe(r.id), 'card'))
+      : h('p', { class: 'empty' }, 'No recipes yet. Import one or type it in, then add its ingredients to your list for any number of serves.')),
+  ];
+}
+
+function photoImage(id) {
+  const img = h('img', { class: 'photo', alt: '', hidden: true });
+  if (id) {
+    getPhoto(id).then((blob) => {
+      if (!blob) return;
+      img.src = URL.createObjectURL(blob);
+      img.onload = () => URL.revokeObjectURL(img.src);
+      img.hidden = false;
+    }).catch(() => {});
+  }
+  return img;
+}
+
+const amountRow = (i) => h('li', {}, h('span', {}, i.name), h('span', { class: 'amount' }, formatQty(i.qty, i.unit)));
+
+function showRecipe(id) {
+  const r = state.recipes.find((x) => x.id === id);
+  if (!r) return;
+  sheet((close) => [
+    sheetHead(r.name, close),
+    photoImage(r.photoId),
+    h('div', { class: 'row' }, button('Add to list', () => { close(); addRecipe(r); }, 'main'), button('Edit', () => { close(); recipeForm(r); })),
+    h('div', {}, h('h3', {}, `Ingredients for ${formatNumber(r.serves)} serve${r.serves === 1 ? '' : 's'}`), h('ul', { class: 'plainlist' }, r.ingredients.map(amountRow))),
+    r.ratio && h('div', {}, h('h3', {}, 'Ratio'), h('p', { class: 'pre' }, r.ratio)),
+    r.steps && h('div', {}, h('h3', {}, 'Steps'), h('p', { class: 'pre' }, r.steps)),
+    r.link && h('p', {}, h('a', { href: r.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open recipe web page')),
+    button('Delete recipe', () => {
+      close();
+      commit({ recipes: state.recipes.filter((x) => x.id !== id) }, `${r.name} deleted`, true);
+    }, 'danger'),
+  ], { full: true });
+}
+
+function addRecipe(r) {
+  sheet((close) => {
+    const serves = h('input', { type: 'text', inputMode: 'decimal', value: formatNumber(r.serves), 'aria-label': 'Serves to make', autocomplete: 'off' });
+    // Tap water isn't something to buy.
+    const wanted = r.ingredients.map((i) => !['water', 'tap water', 'warm water', 'hot water', 'cold water', 'boiling water'].includes(nameKey(i.name)));
+    const list = h('ul', { class: 'plainlist' });
+    const error = h('p', { class: 'error', role: 'alert' });
+    const go = h('button', { type: 'button', class: 'main' });
+    const count = () => {
+      const n = wanted.filter(Boolean).length;
+      go.textContent = n ? `Add ${n} item${n === 1 ? '' : 's'} to list` : 'Nothing ticked';
+      go.disabled = !n || !!error.textContent;
+    };
+    const draw = () => {
+      const n = readQty(serves, r.serves);
+      error.textContent = n ? '' : 'Enter how many serves to make.';
+      if (n) {
+        list.replaceChildren(...scaleRecipe(r, n).map((i, k) => h('li', {}, h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: wanted[k], onchange: (e) => { wanted[k] = e.target.checked; count(); } }),
+          h('span', {}, i.name), h('b', { class: 'amount' }, formatQty(i.qty, i.unit))))));
+      }
+      count();
+    };
+    const nudge = (by) => {
+      const n = readQty(serves, r.serves) || r.serves;
+      const next = by > 0 ? Math.floor(n) + 1 : Math.ceil(n) - 1;
+      if (next >= 1) { serves.value = String(next); draw(); }
+    };
+    serves.addEventListener('input', draw);
+    go.addEventListener('click', () => {
+      const chosen = scaleRecipe(r, readQty(serves, r.serves)).filter((_, k) => wanted[k]);
+      close();
+      tab = 'List';
+      commit({ items: chosen.reduce(addToList, state.items) }, `Added from ${r.name}`, true);
+      scrollTo(0, 0);
+    });
+    draw();
+    return [sheetHead(`Add ${r.name}`, close, 'Cancel'),
+      h('p', { class: 'soft' }, `The recipe serves ${formatNumber(r.serves)}. Untick anything you already have.`),
+      field('Serves to make', h('div', { class: 'stepper' },
+        button('−', () => nudge(-1), '', { 'aria-label': 'Fewer serves' }), serves, button('+', () => nudge(1), '', { 'aria-label': 'More serves' }))),
+      error, list, go];
+  });
+}
+
+/** Add or edit a recipe. `opts.imported` is a recipe read from Claude's reply, not saved yet. */
+function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
+  const r = existing || imported || { name: '', serves: null, ingredients: [], ratio: '', steps: '', link: '', photoId: '' };
+  let photoId = r.photoId;
+  let newPhoto = null;
+  let rows = [];
+  let saved = false;
+
+  sheet((close) => {
+    const name = h('input', { type: 'text', value: r.name, maxLength: 120, autocomplete: 'off' });
+    const serves = h('input', { type: 'text', inputMode: 'decimal', value: r.serves ? formatNumber(r.serves) : '', autocomplete: 'off' });
+    const ratio = h('textarea', { value: r.ratio, rows: 2, placeholder: '1 cup water : 1 cup vinegar : 1 tbs sugar' });
+    const steps = h('textarea', { value: r.steps, rows: 6 });
+    const link = h('input', { type: 'url', value: r.link, autocomplete: 'off', placeholder: 'https://' });
+    const error = h('p', { class: 'error', role: 'alert' });
+    const list = h('div', {});
+
+    const addRow = (i = {}, focus = false) => {
+      const row = {
+        original: i.qty ?? null,
+        name: h('input', { type: 'text', value: i.name || '', placeholder: 'Ingredient', 'aria-label': 'Ingredient', maxLength: 120, autocomplete: 'off' }),
+        qty: qtyInput(i.qty, 'Qty'),
+        unit: unitSelect(i.unit || ''),
+        section: sectionSelect(i.section || rows.at(-1)?.section.value || state.lastSection),
+      };
+      row.el = h('div', { class: 'ing' }, h('div', { class: 'name' }, row.name,
+        button('×', () => { rows = rows.filter((x) => x !== row); row.el.remove(); }, 'del', { 'aria-label': 'Remove ingredient' })),
+      row.qty, row.unit, row.section);
+      rows.push(row);
+      list.append(row.el);
+      if (focus) row.name.focus();
+    };
+    r.ingredients.forEach((i) => addRow(i));
+    if (!rows.length) addRow();
+
+    const picture = h('div', {});
+    const removePhoto = button('Remove photo', () => { photoId = ''; newPhoto = null; drawPhoto(); }, 'plain danger');
+    const drawPhoto = () => {
+      const img = photoImage(photoId);
+      if (newPhoto) {
+        img.src = URL.createObjectURL(newPhoto);
+        img.hidden = false;
+      }
+      picture.replaceChildren(img);
+      removePhoto.hidden = !photoId && !newPhoto;
+    };
+    const file = h('input', {
+      type: 'file', accept: 'image/*',
+      onchange: async () => {
+        if (!file.files[0]) return;
+        try {
+          newPhoto = await shrinkPhoto(file.files[0]);
+          error.textContent = '';
+          drawPhoto();
+        } catch { error.textContent = 'That photo could not be opened. Try another one.'; }
+        file.value = '';
+      },
+    });
+    drawPhoto();
+
+    const fail = (message, el) => { error.textContent = message; el?.focus(); };
+    const submit = async (e) => {
+      e.preventDefault();
+      if (saved) return;
+      if (!name.value.trim()) return fail('Enter a recipe name.', name);
+      const n = readQty(serves, r.serves);
+      if (!n) return fail('Enter how many the recipe serves.', serves);
+      const ingredients = [];
+      for (const row of rows) {
+        const amount = readQty(row.qty, row.original);
+        if (!row.name.value.trim()) {
+          if (row.qty.value.trim()) return fail('Enter the ingredient\'s name.', row.name);
+          continue;
+        }
+        if (Number.isNaN(amount) || (amount == null && row.unit.value)) return fail(`${row.name.value.trim()}: ${BAD_QTY}`, row.qty);
+        ingredients.push({ name: row.name.value.trim(), qty: amount, unit: row.unit.value, section: row.section.value });
+      }
+      if (!ingredients.length) return fail('Add at least one ingredient.', rows[0]?.name);
+      const web = safeLink(link.value);
+      if (link.value.trim() && !web) return fail('Enter the full web address, starting with https://', link);
+      saved = true;
+      if (newPhoto) {
+        try { photoId = await savePhoto(newPhoto); } catch {
+          saved = false;
+          return fail('The photo could not be saved. Remove it, or free up space on your phone.');
+        }
+      }
+      const recipe = { id: existing?.id || newId(), name: name.value.trim(), serves: n, ingredients, ratio: ratio.value.trim(), steps: steps.value.trim(), link: web, photoId };
+      close();
+      tab = 'Recipes';
+      commit({
+        recipes: existing ? state.recipes.map((x) => (x.id === existing.id ? recipe : x)) : [...state.recipes, recipe],
+        draft: imported ? null : state.draft,
+      }, 'Recipe saved');
+    };
+
+    return [
+      sheetHead(existing ? 'Edit recipe' : imported ? 'Check the recipe' : 'New recipe', close, practice ? 'Discard sample' : 'Cancel'),
+      practice && h('p', { class: 'soft' }, 'This is how an imported recipe looks. Fix anything that\'s wrong, then save. You can discard this sample.'),
+      notes.length > 0 && h('ul', { class: 'notes' }, notes.map((t) => h('li', {}, t))),
+      h('form', { class: 'stack', noValidate: true, onsubmit: submit },
+        h('div', { class: 'row' }, field('Name', name), h('div', { class: 'fixed serves' }, field('Serves', serves))),
+        h('h3', {}, 'Ingredients'), list, button('Add ingredient', () => addRow({}, true)),
+        field('Ratio (optional)', ratio), field('Cooking steps (optional)', steps), field('Web link (optional)', link),
+        h('div', {}, field('Photo (optional)', file), picture, removePhoto),
+        error, h('button', { class: 'main' }, practice ? 'Keep sample recipe' : 'Save recipe')),
+    ];
+  }, {
+    full: true,
+    onclose: () => {
+      if (saved || !imported) return;
+      if (practice) commit({ draft: null });
+      else openImport(); // back to the pasted text, so nothing is lost
+    },
+  });
+}
+
+// ---------- Import with Claude ----------
+
+async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch { return false; }
+}
+
+function openImport(practice = false) {
+  // The draft is saved as you go, because iOS may close this app while you are in the Claude app.
+  const setDraft = (change) => saveQuietly({ draft: { ...state.draft, ...change } });
+  if (practice) setDraft({ text: SAMPLE_TEXT, reply: '', steps: true, practice: true });
+  else if (!state.draft) setDraft({ text: '', reply: '', steps: true, practice: false });
+  const d = state.draft;
+  const sections = () => allSections(state.customSections);
+
+  sheet((close) => {
+    const text = h('textarea', { value: d.text, rows: 5, placeholder: 'Paste the recipe here. Leave blank if you will use a photo or link.', oninput: () => setDraft({ text: text.value }) });
+    const steps = h('input', { type: 'checkbox', checked: d.steps, onchange: () => setDraft({ steps: steps.checked }) });
+    const reply = h('textarea', { value: d.reply, rows: 5, placeholder: 'Paste Claude\'s reply here', oninput: () => setDraft({ reply: reply.value }) });
+    const copied = h('p', { class: 'soft', role: 'status' });
+    const manual = h('textarea', { readOnly: true, hidden: true, 'aria-label': 'Request to copy' });
+    const error = h('p', { class: 'error', role: 'alert' });
+    const copy = async () => {
+      const request = buildRequest({ text: text.value, steps: steps.checked, sections: sections() });
+      const ok = await copyText(request);
+      copied.textContent = ok ? 'Copied. Open the Claude app, paste it into a new chat and send. Add your photo or link to that message if you have one.'
+        : 'Your phone blocked copying. Select all the text below and copy it.';
+      manual.hidden = ok;
+      if (!ok) { manual.value = request; manual.select(); }
+    };
+    const read = () => {
+      const result = readReply(reply.value, sections());
+      error.textContent = result.error || '';
+      if (result.error) return;
+      close();
+      recipeForm(null, { imported: result.recipe, notes: result.notes, practice: d.practice });
+    };
+    return [
+      sheetHead(d.practice ? 'Practice import' : 'Import with Claude', () => { close(); commit({ draft: null }); }, 'Cancel'),
+      h('h3', {}, '1. Add your recipe'),
+      field('Recipe text', text),
+      h('label', { class: 'check' }, steps, h('span', {}, 'Include cooking steps')),
+      h('h3', {}, '2. Send it to Claude'),
+      button('Copy request', copy, 'main'), copied, manual,
+      h('p', {}, h('a', { href: 'https://claude.ai/new', target: '_blank', rel: 'noopener noreferrer' }, 'Open Claude')),
+      h('h3', {}, '3. Paste the reply'),
+      d.practice && button('Use a sample reply', () => { reply.value = SAMPLE_REPLY; setDraft({ reply: SAMPLE_REPLY }); error.textContent = ''; }),
+      field('Claude\'s reply', reply), error,
+      button('Fill in the form', read, 'main'),
+    ];
+  }, { full: true });
+}
+
+// ---------- Tutorial ----------
+
+function tutorial() {
+  const fake = (label, cls = '') => h('div', { class: 'fake ' + cls }, label);
+  const pages = [
+    ['Welcome', 'Keep your grocery list here, save recipes, and add a recipe\'s ingredients for any number of serves. This short guide shows how to import a recipe for free using the Claude app.',
+      [fake('Beef mince   500 g for 4 serves'), fake('Beef mince   125 g for 1 serve')]],
+    ['1. Add your recipe', 'In Recipes, tap Import with Claude and paste the recipe text. If you have a photo or link instead, leave the text blank.',
+      [fake('Import with Claude', 'main'), fake('Quick pickled vegetables (serves 4)…')]],
+    ['2. Send it to Claude', 'Tap Copy request. Open the Claude app, paste into a new chat, add your photo or link if you have one, and send.',
+      [fake('Copy request', 'main'), fake('Claude app: paste and send')]],
+    ['3. Paste the reply', 'Copy Claude\'s reply, come back here and paste it. The form fills in for you to check. Nothing is saved until you tap Save recipe.',
+      [fake('{ "name": "Quick pickled…",\n  "serves": 4, … }', 'code'), fake('Fill in the form', 'main')]],
+  ];
+  let page = 0;
+  let next = null;
+  const finish = () => { if (!state.tutorialDone) saveQuietly({ tutorialDone: true }); };
+  sheet((close) => {
+    const body = h('div', { class: 'step', 'aria-live': 'polite' });
+    const draw = () => {
+      const [title, words, picture] = pages[page];
+      const last = page === pages.length - 1;
+      body.replaceChildren(h('h2', {}, title), h('div', { class: 'picture', 'aria-hidden': 'true' }, picture), h('p', {}, words),
+        h('div', { class: 'dots', 'aria-hidden': 'true' }, pages.map((_, i) => h('i', { class: i === page ? 'on' : '' }))),
+        h('div', { class: 'row' }, page > 0 && button('Back', () => { page -= 1; draw(); }),
+          last ? button('Practise with a sample', () => { next = () => openImport(true); close(); }, 'main') : button('Next', () => { page += 1; draw(); }, 'main')),
+        ...(last ? [button('Finish without practising', close, 'plain')] : []));
+    };
+    draw();
+    return [h('div', { class: 'head' }, h('span', { class: 'soft' }, 'How it works'), button('Skip', close, 'plain')), body];
+  }, { full: true, onclose: () => { finish(); next?.(); } });
+}
+
+// ---------- Settings ----------
+
+function settingsView() {
+  const removeSection = (name) => {
+    const move = (i) => (i.section === name ? { ...i, section: OTHER } : i);
+    commit({
+      customSections: state.customSections.filter((s) => s !== name),
+      items: state.items.map(move),
+      recipes: state.recipes.map((r) => ({ ...r, ingredients: r.ingredients.map(move) })),
+      lastSection: state.lastSection === name ? OTHER : state.lastSection,
+    }, `${name} removed. Its items moved to Other.`, true);
+  };
+  const mine = Object.keys(state.myPrices).length;
+  return [
+    h('div', { class: 'head' }, h('h1', {}, 'Settings')),
+    h('h3', {}, 'Your sections'),
+    state.customSections.length
+      ? h('ul', { class: 'plainlist' }, state.customSections.map((s) => h('li', {}, h('span', {}, s), button('Remove', () => removeSection(s), 'plain danger', { 'aria-label': `Remove ${s}` }))))
+      : h('p', { class: 'soft' }, 'You haven\'t added any. The built-in sections are always available.'),
+    button('Add section', () => askSection(() => render())),
+    h('h3', {}, 'Prices'),
+    h('p', { class: 'soft' }, `${pricesUpdated ? `Built-in prices were updated ${niceDate(pricesUpdated)}.` : 'Built-in prices are not available yet.'} They are typical Australian supermarket prices, not live ones. You have set ${mine} of your own. Tap a price in your list to change it.`),
+    h('h3', {}, 'Help'),
+    button('Show the import guide', tutorial),
+    h('h3', {}, 'Your data'),
+    h('p', { class: 'soft' }, 'Your list, recipes and photos are stored only on this phone. Removing the app from your Home Screen can delete them, and there is no backup.'),
+  ];
+}
+
+// ---------- Start ----------
+
+const VIEWS = { List: listView, Recipes: recipesView, Settings: settingsView };
+
+function render() {
+  $('view').replaceChildren(...VIEWS[tab]().flat().filter(Boolean));
+  $('tabs').replaceChildren(...Object.keys(VIEWS).map((t) => button(t, () => {
+    tab = t;
+    hideToast();
+    render();
+    scrollTo(0, 0);
+  }, '', { 'aria-current': t === tab ? 'page' : null })));
+}
+
+let pricesChecked = 0;
+async function loadPrices() {
+  if (Date.now() - pricesChecked < 3600e3) return;
+  try {
+    const data = await (await fetch('prices.json')).json();
+    if (priceFileProblems(data).length) return; // keep the prices we have
+    pricesChecked = Date.now();
+    if (data.updated === pricesUpdated) return;
+    prices = indexPrices(data);
+    pricesUpdated = data.updated;
+    // Don't redraw while someone is typing a new item.
+    if (tab === 'List' && [...document.querySelectorAll('.add input')].some((i) => i.value)) return;
+    render();
+  } catch { /* offline with no saved copy: the list still works */ }
+}
+
+render();
+if (loaded.damaged) notice('Your saved list could not be read, so the app has started empty.');
+loadPrices();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPrices(); });
+if (state.draft) openImport();
+else if (!state.tutorialDone) tutorial();
+dropUnusedPhotos(state.recipes).catch(() => {});
+navigator.storage?.persist?.().catch(() => {});
+navigator.serviceWorker?.register('sw.js').catch(() => {});
