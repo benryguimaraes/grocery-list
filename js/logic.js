@@ -170,6 +170,94 @@ export function estimateTotal(items, index, myPrices) {
   return { total, missing };
 }
 
+// ---------- Sections and suggestions ----------
+
+// For things without a built-in price, by the last word of the name.
+const KEYWORDS = {
+  Household: 'food litter detergent cleaner battery candle bleach polish softener bulb match freezer-bag bag',
+  'Personal Care': 'nappy wipe razor vitamin moisturiser lotion tampon pad mouthwash floss cream-cleanser perfume bandaid tablet',
+  Fish: 'squid calamari crab mussel oyster scallop cod snapper trout lobster',
+  Meat: 'beef pork lamb veal duck turkey kebab rissole patty ribs rib fillet',
+  Fruit: 'berry melon plum apricot cherry fig papaya grapefruit',
+  Veg: 'salad herb sprout radish fennel turnip parsnip squash',
+  Dairy: 'custard dip',
+  Bakery: 'cake muffin donut doughnut loaf bun pastry crumpet',
+  Frozen: 'pie nugget sorbet gelato',
+  Tinned: 'soup',
+  Asian: 'noodle dumpling wonton',
+  Snacks: 'lolly nut pretzel bar chip',
+  Pantry: 'sauce spice seasoning syrup powder juice water beer wine cordial stock gravy seed bean cereal spread dressing',
+};
+const KEYWORD_SECTION = new Map(Object.entries(KEYWORDS).flatMap(([s, words]) => words.split(' ').map((w) => [singular(w), s])));
+
+/** The section the user saved for this item, if any. */
+export function savedSection(name, mySections = {}) {
+  const key = [nameKey(name), plainKey(name)].find((k) => k && Object.hasOwn(mySections, k));
+  return key == null ? null : mySections[key];
+}
+
+/** The section of the matching built-in item, if any. */
+export const builtInSection = (name, index) =>
+  (index.get(nameKey(name)) || index.get(plainKey(name)))?.section ?? null;
+
+/** Best guess for any name: saved choice, built-in item, then similar names. Falls back to Other. */
+export function sectionFor(name, index, mySections) {
+  const known = savedSection(name, mySections) || builtInSection(name, index);
+  if (known) return known;
+  const words = plainKey(name).split(' ').filter(Boolean);
+  if (words[0] === 'frozen') return 'Frozen';
+  if (['tinned', 'canned', 'tin', 'can'].includes(words[0])) return 'Tinned';
+  // "Smoked cheddar cheese" ends like "cheddar cheese".
+  for (let i = 1; i < words.length; i++) {
+    const p = index.get(words.slice(i).join(' '));
+    if (p) return p.section;
+  }
+  const byWord = KEYWORD_SECTION.get(words.at(-1));
+  if (byWord) return byWord;
+  // "Chicken kiev" starts like "chicken".
+  for (let i = words.length - 1; i > 0; i--) {
+    const p = index.get(words.slice(0, i).join(' '));
+    if (p) return p.section;
+  }
+  return OTHER;
+}
+
+/** Names to offer while typing. The user's own past items come first, then built-in ones. */
+export function suggest(typed, index, history = [], limit = 6) {
+  const q = typed.toLowerCase().trim().replace(/\s+/g, ' ');
+  if (!q) return [];
+  const rank = (name) => {
+    const n = name.toLowerCase();
+    return n.startsWith(q) ? 0 : n.split(/[\s(-]+/).some((_, i, w) => i && w.slice(i).join(' ').startsWith(q)) ? 1 : null;
+  };
+  const found = [];
+  const offer = (name, order, alias) => {
+    const r = rank(alias || name);
+    if (r != null) found.push({ name, alias, score: r * 10 + order });
+  };
+  for (const name of history) offer(name, 0);
+  for (const p of new Set(index.values())) {
+    offer(p.name, 1);
+    for (const a of p.aliases || []) offer(p.name, 2, a);
+  }
+  found.sort((a, b) => a.score - b.score); // stable, so recent items stay first
+  const seen = new Set();
+  const out = found.filter((s) => {
+    const k = nameKey(s.name);
+    return !seen.has(k) && seen.add(k);
+  }).slice(0, limit);
+  return out.length === 1 && out[0].name.toLowerCase() === q ? [] : out;
+}
+
+/** Puts names at the front of the history, without repeats. */
+export function remember(history, names, max = 300) {
+  const seen = new Set();
+  return [...names, ...history].filter((n) => {
+    const k = nameKey(n);
+    return k && !seen.has(k) && seen.add(k);
+  }).slice(0, max);
+}
+
 const positive = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
@@ -192,6 +280,7 @@ export function priceFileProblems(data) {
   for (const p of data.items) {
     if (typeof p?.name !== 'string' || !p.name.trim()) { out.push('An item has no name'); continue; }
     const problem = priceProblem(p);
+    if (!SECTIONS.includes(p.section)) out.push(`${p.name}: section is not one of the app's sections`);
     if (problem) out.push(`${p.name}: ${problem}`);
     if (typeof p.source !== 'string' || !p.source) out.push(`${p.name}: no source`);
     if (!isDate(p.checked)) out.push(`${p.name}: checked must be a date`);

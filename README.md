@@ -20,6 +20,7 @@ After changing any app file, raise `VERSION` in `sw.js`, or phones will keep the
 
 `prices.json` holds typical Australian supermarket prices. A `source` of `estimate` means the price is a starting guess that hasn't been checked.
 
+- `section`: where the app puts the item. `aliases` are other names for it, also used for suggestions.
 - `sold: "kg"`: loose, priced per kg. `eachG` is the weight of one.
 - `sold: "pack"`: priced per pack of `packQty` `packUnit`. A blank unit means items.
 - `cupG`: grams in a 250 ml cup.

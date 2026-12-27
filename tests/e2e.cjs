@@ -33,11 +33,10 @@ const server = http.createServer((req, res) => {
   const btn = (name, exact = true) => page.getByRole('button', { name, exact });
   const tab = (name) => page.locator('#tabs').getByRole('button', { name }).click();
   const names = () => page.locator('.lines .text').evaluateAll((els) => els.map((e) => e.childNodes[0].textContent + '|' + (e.querySelector('small')?.textContent ?? '')));
-  const add = async (name, qty = '', unit = '', section = 'Veg') => {
+  const add = async (name, qty = '', unit = '') => {
     await page.getByLabel('Item name').fill(name);
     await page.locator('.add').getByLabel('Quantity').fill(qty);
     await page.locator('.add').getByLabel('Unit').selectOption(unit);
-    await page.locator('.add').getByLabel('Section').selectOption(section);
     await btn('Add').click();
   };
 
@@ -66,13 +65,14 @@ const server = http.createServer((req, res) => {
   });
 
   await step('add, combine and group', async () => {
-    await add('Carrots', '', '', 'Veg');
-    await add('Rice', '200', 'g', 'Pantry');
-    await add('rice', '100', 'g', 'Pantry');
-    await add('Potatoes', '1.5', 'kg', 'Veg');
-    await add('<b>Dog</b> food', '2', '', 'Other');
-    assert.deepEqual(await names(), ['Carrots|1', 'Potatoes|1.5 kg', 'Rice|300 g', '<b>Dog</b> food|2']);
-    assert.match(await page.locator('.total').innerText(), /Not included: <b>Dog<\/b> food/);
+    await add('Carrots');
+    await add('Rice', '200', 'g');
+    await add('rice', '100', 'g');
+    await add('Potatoes', '1.5', 'kg');
+    await add('<b>Dog</b> thing', '2');
+    await page.getByText('<b>Dog</b> thing is in Other.').waitFor();
+    assert.deepEqual(await names(), ['Carrots|1', 'Potatoes|1.5 kg', 'Rice|300 g', '<b>Dog</b> thing|2']);
+    assert.match(await page.locator('.total').innerText(), /Not included: <b>Dog<\/b> thing/);
   });
 
   await step('refuses blank names and bad quantities', async () => {
@@ -101,14 +101,65 @@ const server = http.createServer((req, res) => {
     await page.getByRole('checkbox', { name: 'Carrots' }).uncheck();
   });
 
+  await step('suggests while typing', async () => {
+    const box = page.getByLabel('Item name');
+    await box.pressSequentially('chic');
+    const options = page.locator('#suggestions').getByRole('option');
+    await page.locator('#suggestions').getByRole('option', { name: /^Chicken breast/ }).waitFor();
+    assert.ok(await options.count() <= 6);
+    await shot('4b-suggest');
+    await page.locator('#suggestions').getByRole('option', { name: /^Chicken breast/ }).tap();
+    assert.equal(await box.inputValue(), 'Chicken breast');
+    assert.equal(await options.count(), 0);
+    await btn('Add').click();
+    await page.getByText('Chicken breast is in Meat.').waitFor();
+    await box.fill('scal');
+    await page.locator('#suggestions').getByRole('option', { name: /Spring onion \(scallion\)/ }).waitFor();
+    await box.press('ArrowDown');
+    await box.press('Enter');
+    assert.equal(await box.inputValue(), 'Spring onion');
+    await box.fill('');
+    await btn('Delete Chicken breast').click();
+  });
+
+  await step('a changed section is remembered', async () => {
+    await add('Soy sauce');
+    await btn('Change section').click();
+    await page.locator('dialog').getByLabel('Section').selectOption('Pantry');
+    await page.getByText('Always put Soy sauce in Pantry').waitFor();
+    await shot('4c-section');
+    await btn('Save').click();
+    await btn('Delete Soy sauce').click();
+    await page.reload();
+    await add('soy sauce');
+    await page.getByText('soy sauce is in Pantry.').waitFor();
+    // Just this once: not remembered.
+    await btn('Change section').click();
+    await page.locator('dialog').getByLabel('Section').selectOption('Snacks');
+    await page.getByLabel(/^Always put/).uncheck();
+    await btn('Save').click();
+    await btn('Delete soy sauce').click();
+    await add('soy sauce');
+    await page.getByText('soy sauce is in Pantry.').waitFor();
+    await tab('Settings');
+    await btn('Reset section for soy sauce').click();
+    await tab('List');
+    await btn('Delete soy sauce').click();
+    await add('soy sauce');
+    await page.getByText('soy sauce is in Asian.').waitFor();
+    await btn('Delete soy sauce').click();
+  });
+
   await step('own section: add, refuse duplicate', async () => {
-    await page.locator('.add').getByLabel('Section').selectOption({ label: 'Add section…' });
+    await add('Cat food', '3');
+    await btn('Change section').click();
+    await page.locator('dialog').getByLabel('Section').selectOption({ label: 'Add section…' });
     await page.getByLabel('Section name').fill('veg');
-    await page.locator('dialog').getByRole('button', { name: 'Add section' }).click();
+    await page.locator('dialog').last().getByRole('button', { name: 'Add section' }).click();
     await page.getByText('already exists').waitFor();
     await page.getByLabel('Section name').fill('Pets');
-    await page.locator('dialog').getByRole('button', { name: 'Add section' }).click();
-    await add('Cat food', '3', '', 'Pets');
+    await page.locator('dialog').last().getByRole('button', { name: 'Add section' }).click();
+    await btn('Save').click();
     assert.ok((await page.locator('.group h2').allInnerTexts()).includes('Pets'));
   });
 

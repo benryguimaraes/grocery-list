@@ -1,7 +1,7 @@
 // Offline support. Raise VERSION whenever an app file changes, so phones fetch the new copy.
 // prices.json is always checked online first, so price updates need no version change.
 const PREFIX = 'grocery-list-';
-const VERSION = PREFIX + 'v2';
+const VERSION = PREFIX + 'v3';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'prices.json',
   'js/app.js', 'js/logic.js', 'js/store.js', 'js/import.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

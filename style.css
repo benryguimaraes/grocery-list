@@ -53,8 +53,8 @@ button:active { opacity: .7; }
 .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 
 /* List */
-.add { display: grid; grid-template-columns: 1fr 1fr 1.7fr; gap: 8px; margin-bottom: 14px; }
-.add .name { grid-column: 1 / -1; display: flex; gap: 8px; }
+.add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.add .name { grid-column: 1 / -1; display: flex; gap: 8px; position: relative; }
 .add .error { grid-column: 1 / -1; margin: 0; }
 .total { background: var(--accent-soft); border-radius: 12px; padding: 12px 14px; }
 .total strong { font-size: 24px; font-variant-numeric: tabular-nums; }
@@ -125,3 +125,10 @@ body.locked { overflow: hidden; }
 .stack > button.main, .step > button { width: 100%; }
 .plainlist + button { margin-top: 12px; }
 .inside:focus { outline: none; }
+.added { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; color: var(--soft); font-size: 15px; }
+.added button { flex: none; }
+.suggest { position: absolute; z-index: 1; top: calc(100% + 4px); left: 0; right: 0; list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid #b9bab2; border-radius: 10px; box-shadow: 0 8px 24px rgb(20 28 23 / .18); overflow: hidden; }
+.suggest li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 46px; padding: 8px 12px; cursor: pointer; }
+.suggest li + li { border-top: 1px solid var(--line); }
+.suggest li[aria-selected=true], .suggest li:active { background: var(--accent-soft); }
+.suggest small { color: var(--soft); font-size: 14px; }

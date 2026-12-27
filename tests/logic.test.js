@@ -128,3 +128,39 @@ test('keeps what is usable from damaged saved data', () => {
   assert.deepEqual([s.items.length, s.items[0].qty, s.items[0].unit, s.recipes, s.customSections, s.myPrices], [1, null, '', [], ['Pets'], {}]);
   assert.equal(tidy([]).items.length, 0);
 });
+
+const section = (name, mine) => L.sectionFor(name, index, mine);
+
+test('puts items in a section', () => {
+  for (const [name, want] of Object.entries({
+    Carrots: 'Veg', bananas: 'Fruit', 'Fresh basil': 'Veg', 'Scotch fillet': 'Meat', prawns: 'Fish', 'Soy sauce': 'Asian', 'Taco shells': 'Mexican',
+    'Smoked cheddar cheese': 'Dairy', 'Frozen spinach': 'Frozen', 'Tinned peaches': 'Tinned', 'Chicken kiev': 'Meat', 'Dog food': 'Household',
+    'Peanut butter': 'Pantry', 'Tinned tomatoes (400 g tin)': 'Tinned', Shampoo: 'Personal Care', Xyzzy: 'Other', '(big)': 'Other', constructor: 'Other',
+  })) assert.equal(section(name), want, name);
+});
+
+test('a saved section wins', () => {
+  assert.equal(section('soy sauces', { 'soy sauce': 'Pantry' }), 'Pantry');
+  assert.equal(section('Fresh basil', { basil: 'Fruit' }), 'Fruit');
+});
+
+test('suggests by start of name, then start of a word, then other names', () => {
+  const s = (q, history) => L.suggest(q, index, history).map((x) => x.name);
+  assert.ok(s('car').includes('Carrots'));
+  assert.ok(s('sauce').includes('Soy sauce') || s('sauce').length === 6);
+  assert.deepEqual(L.suggest('courg', index).map((x) => [x.name, x.alias]), [['Zucchini', 'courgette']]);
+  assert.equal(s('ca', ['Cat food', 'cat food'])[0], 'Cat food');
+  assert.equal(new Set(s('chicken').map(L.nameKey)).size, 6);
+  assert.deepEqual([s(''), s('  '), s('zzz'), s('(')], [[], [], [], []]);
+  assert.deepEqual(s('weet-bix'), []); // nothing more to offer
+});
+
+test('history keeps recent names first without repeats', () => {
+  assert.deepEqual(L.remember(['Milk', 'Eggs'], ['egg', 'Rice']), ['egg', 'Rice', 'Milk']);
+  assert.equal(L.remember(Array.from({ length: 400 }, (_, i) => 'item' + i), []).length, 300);
+});
+
+test('older saved data gains a history and keeps its items', () => {
+  const s = tidy({ items: [{ name: 'Milk', qty: 1, unit: '', section: 'Dairy' }], recipes: [], lastSection: 'Fruit' });
+  assert.deepEqual([s.items[0].section, s.history, s.mySections], ['Dairy', ['Milk'], {}]);
+});

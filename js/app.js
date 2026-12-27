@@ -2,6 +2,7 @@
 import {
   UNITS, OTHER, allSections, newId, nameKey, plainKey, parseQty, formatNumber, formatQty, formatMoney,
   addToList, groupItems, scaleRecipe, indexPrices, findPrice, estimateCost, estimateTotal, priceFileProblems,
+  sectionFor, savedSection, builtInSection, suggest, remember,
 } from './logic.js';
 import { load, save, getPhoto, savePhoto, shrinkPhoto, dropUnusedPhotos } from './store.js';
 import { buildRequest, readReply, safeLink, SAMPLE_TEXT, SAMPLE_REPLY } from './import.js';
@@ -12,6 +13,7 @@ let state = loaded.state;
 let tab = 'List';
 let prices = new Map();
 let pricesUpdated = '';
+let justAdded = null; // id of the line to confirm under the add form
 
 // ---------- Helpers ----------
 
@@ -53,6 +55,7 @@ function toast(message, undo) {
 /** Applies a change, saves it and redraws. */
 function commit(change, message, canUndo = false) {
   hideToast(); // an older Undo would discard this newer change
+  justAdded = null;
   const before = state;
   state = { ...state, ...change };
   store();
@@ -77,6 +80,11 @@ function saveQuietly(change) {
   state = { ...state, ...change };
   store();
 }
+
+const autoSection = (name) => {
+  const s = sectionFor(name, prices, state.mySections);
+  return allSections(state.customSections).includes(s) ? s : OTHER;
+};
 
 /** Opens a sheet. `build(close)` returns its contents. */
 function sheet(build, { full = false, onclose } = {}) {
@@ -131,6 +139,7 @@ function sectionSelect(value) {
     askSection((name) => { fill(name); el.dispatchEvent(new Event('change')); });
   });
   fill(value);
+  el.choose = fill; // sets the section without counting as the user's choice
   return el;
 }
 
@@ -161,31 +170,79 @@ function listView() {
   const name = h('input', { type: 'text', placeholder: 'Add an item', 'aria-label': 'Item name', maxLength: 120, autocomplete: 'off', enterKeyHint: 'done' });
   const qty = qtyInput(null, 'Qty 1');
   const unit = unitSelect('');
-  const section = sectionSelect(state.lastSection);
   const error = h('p', { class: 'error', role: 'alert' });
-  section.addEventListener('change', () => saveQuietly({ lastSection: section.value }));
+  const options = suggestionList(name, () => qty.focus());
   const add = (e) => {
     e.preventDefault();
     if (!name.value.trim()) { error.textContent = 'Enter an item name.'; name.focus(); return; }
     const amount = readQty(qty) ?? (unit.value ? NaN : 1);
     if (Number.isNaN(amount)) { error.textContent = BAD_QTY; qty.focus(); return; }
-    commit({
-      items: addToList(state.items, { name: name.value, qty: amount, unit: unit.value, section: section.value }),
-      lastSection: section.value,
-    });
+    const entry = { name: name.value.trim(), qty: amount, unit: unit.value, section: autoSection(name.value) };
+    const items = addToList(state.items, entry);
+    const line = items.find((i) => !state.items.includes(i)); // new, or changed by combining
+    commit({ items, history: remember(state.history, [entry.name]) });
+    justAdded = line.id;
+    render();
     document.querySelector('.add input')?.focus();
   };
 
   const groups = groupItems(state.items, state.customSections);
   const checked = state.items.some((i) => i.checked);
+  const added = state.items.find((i) => i.id === justAdded);
   return [
     h('div', { class: 'head' }, h('h1', {}, 'Groceries'),
       checked && button('Clear checked', () => commit({ items: state.items.filter((i) => !i.checked) }, 'Checked items cleared', true), 'plain')),
     h('form', { class: 'add', onsubmit: add },
-      h('div', { class: 'name' }, name, h('button', { class: 'main' }, 'Add')), qty, unit, section, error),
+      h('div', { class: 'name' }, name, h('button', { class: 'main' }, 'Add'), options), qty, unit, error,
+      added && h('p', { class: 'added', role: 'status' }, h('span', {}, `${added.name} is in ${added.section}.`),
+        button('Change section', () => editItem(added), 'plain'))),
     state.items.length ? totalBox() : h('p', { class: 'empty' }, 'Your list is empty. Add an item above, or add a recipe\'s ingredients from Recipes.'),
     groups.map((g) => h('section', { class: 'group' }, h('h2', {}, g.section), h('ul', { class: 'lines' }, g.items.map(itemRow)))),
   ];
+}
+
+/** The drop-down under the item name. Tap a suggestion, or use the arrow keys and Enter. */
+function suggestionList(input, onpick) {
+  const list = h('ul', { class: 'suggest', id: 'suggestions', role: 'listbox', 'aria-label': 'Suggestions', hidden: true });
+  let found = [];
+  let active = -1;
+  for (const [k, v] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': 'suggestions', 'aria-expanded': 'false' })) input.setAttribute(k, v);
+  const mark = () => {
+    [...list.children].forEach((li, i) => li.setAttribute('aria-selected', i === active));
+    if (active >= 0) input.setAttribute('aria-activedescendant', `suggestion-${active}`);
+    else input.removeAttribute('aria-activedescendant');
+  };
+  const show = (next) => {
+    found = next;
+    active = -1;
+    list.replaceChildren(...found.map((s, i) => h('li', { id: `suggestion-${i}`, role: 'option', onclick: () => pick(i) },
+      h('span', {}, s.name, s.alias ? h('small', {}, ` (${s.alias})`) : ''), h('small', {}, autoSection(s.name)))));
+    list.hidden = !found.length;
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    mark();
+  };
+  const pick = (i) => {
+    input.value = found[i].name;
+    show([]);
+    onpick();
+  };
+  list.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the box focused until the tap lands
+  input.addEventListener('input', () => show(suggest(input.value, prices, state.history)));
+  input.addEventListener('focus', () => show(suggest(input.value, prices, state.history)));
+  input.addEventListener('blur', () => show([]));
+  input.addEventListener('keydown', (e) => {
+    if (!found.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      active = active < 0 && step < 0 ? found.length - 1 : (active + step + found.length) % found.length;
+      mark();
+    } else if (e.key === 'Enter' && active >= 0) {
+      e.preventDefault();
+      pick(active);
+    } else if (e.key === 'Escape') show([]);
+  });
+  return list;
 }
 
 const niceDate = (d) => new Date(d + 'T00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -218,6 +275,21 @@ function editItem(item) {
     const qty = qtyInput(item.qty);
     const unit = unitSelect(item.unit);
     const section = sectionSelect(item.section);
+    const always = h('input', { type: 'checkbox', checked: true });
+    const alwaysText = h('span', {});
+    const alwaysRow = h('label', { class: 'check' }, always, alwaysText);
+    const offer = () => {
+      const title = name.value.trim();
+      alwaysRow.hidden = !title || section.value === autoSection(title);
+      alwaysText.textContent = `Always put ${title} in ${section.value}`;
+    };
+    let chosen = false;
+    section.addEventListener('change', () => { chosen = true; offer(); });
+    name.addEventListener('input', () => {
+      if (!chosen) section.choose(nameKey(name.value) === nameKey(item.name) ? item.section : autoSection(name.value));
+      offer();
+    });
+    offer();
     const error = h('p', { class: 'error', role: 'alert' });
     const submit = (e) => {
       e.preventDefault();
@@ -225,12 +297,19 @@ function editItem(item) {
       const amount = readQty(qty, item.qty);
       if (Number.isNaN(amount) || (amount == null && unit.value)) { error.textContent = BAD_QTY; return; }
       const change = { name: name.value.trim(), qty: amount, unit: unit.value, section: section.value };
+      const keep = !alwaysRow.hidden && always.checked;
+      const key = nameKey(change.name);
       close();
-      commit({ items: state.items.map((i) => (i.id === item.id ? { ...i, ...change } : i)) });
+      commit({
+        items: state.items.map((i) => (i.id === item.id ? { ...i, ...change }
+          : keep && nameKey(i.name) === key ? { ...i, section: change.section } : i)),
+        mySections: keep ? { ...state.mySections, [key]: change.section } : state.mySections,
+        history: remember(state.history, [change.name]),
+      }, keep && `${change.name} will always go in ${change.section}`);
     };
     return [sheetHead('Edit item', close, 'Cancel'), h('form', { class: 'stack', onsubmit: submit },
       field('Name', name), h('div', { class: 'row' }, field('Quantity', qty), field('Unit', unit)),
-      field('Section', section), error, h('button', { class: 'main' }, 'Save'))];
+      field('Section', section), alwaysRow, error, h('button', { class: 'main' }, 'Save'))];
   });
 }
 
@@ -366,7 +445,8 @@ function addRecipe(r) {
     };
     serves.addEventListener('input', draw);
     go.addEventListener('click', () => {
-      const chosen = scaleRecipe(r, readQty(serves, r.serves)).filter((_, k) => wanted[k]);
+      const chosen = scaleRecipe(r, readQty(serves, r.serves)).filter((_, k) => wanted[k])
+        .map((i) => ({ ...i, section: savedSection(i.name, state.mySections) || i.section }));
       close();
       tab = 'List';
       commit({ items: chosen.reduce(addToList, state.items) }, `Added from ${r.name}`, true);
@@ -404,8 +484,11 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
         name: h('input', { type: 'text', value: i.name || '', placeholder: 'Ingredient', 'aria-label': 'Ingredient', maxLength: 120, autocomplete: 'off' }),
         qty: qtyInput(i.qty, 'Qty'),
         unit: unitSelect(i.unit || ''),
-        section: sectionSelect(i.section || rows.at(-1)?.section.value || state.lastSection),
+        section: sectionSelect(i.section || OTHER),
+        chosen: false,
       };
+      row.section.addEventListener('change', () => { row.chosen = true; });
+      row.name.addEventListener('input', () => { if (!row.chosen) row.section.choose(autoSection(row.name.value)); });
       row.el = h('div', { class: 'ing' }, h('div', { class: 'name' }, row.name,
         button('×', () => { rows = rows.filter((x) => x !== row); row.el.remove(); }, 'del', { 'aria-label': 'Remove ingredient' })),
       row.qty, row.unit, row.section);
@@ -449,6 +532,7 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
       const n = readQty(serves, r.serves);
       if (!n) return fail('Enter how many the recipe serves.', serves);
       const ingredients = [];
+      const mySections = { ...state.mySections };
       for (const row of rows) {
         const amount = readQty(row.qty, row.original);
         if (!row.name.value.trim()) {
@@ -457,6 +541,7 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
         }
         if (Number.isNaN(amount) || (amount == null && row.unit.value)) return fail(`${row.name.value.trim()}: ${BAD_QTY}`, row.qty);
         ingredients.push({ name: row.name.value.trim(), qty: amount, unit: row.unit.value, section: row.section.value });
+        if (row.chosen && row.section.value !== autoSection(row.name.value)) mySections[nameKey(row.name.value)] = row.section.value;
       }
       if (!ingredients.length) return fail('Add at least one ingredient.', rows[0]?.name);
       const web = safeLink(link.value);
@@ -474,6 +559,8 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
       commit({
         recipes: existing ? state.recipes.map((x) => (x.id === existing.id ? recipe : x)) : [...state.recipes, recipe],
         draft: imported ? null : state.draft,
+        mySections,
+        history: remember(state.history, ingredients.map((i) => i.name)),
       }, 'Recipe saved');
     };
 
@@ -483,7 +570,7 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
       notes.length > 0 && h('ul', { class: 'notes' }, notes.map((t) => h('li', {}, t))),
       h('form', { class: 'stack', noValidate: true, onsubmit: submit },
         h('div', { class: 'row' }, field('Name', name), h('div', { class: 'fixed serves' }, field('Serves', serves))),
-        h('h3', {}, 'Ingredients'), list, button('Add ingredient', () => addRow({}, true)),
+        h('h3', {}, 'Ingredients'), h('p', { class: 'soft' }, 'Sections fill in by themselves. If you change one, the app remembers it.'), list, button('Add ingredient', () => addRow({}, true)),
         field('Ratio (optional)', ratio), field('Cooking steps (optional)', steps), field('Web link (optional)', link),
         h('div', {}, field('Photo (optional)', file), picture, removePhoto),
         error, h('button', { class: 'main' }, practice ? 'Keep sample recipe' : 'Save recipe')),
@@ -534,6 +621,11 @@ function openImport(practice = false) {
       const result = readReply(reply.value, sections());
       error.textContent = result.error || '';
       if (result.error) return;
+      // Your saved choice wins, then the app's own list, then what Claude suggested.
+      for (const i of result.recipe.ingredients) {
+        i.section = savedSection(i.name, state.mySections) || builtInSection(i.name, prices)
+          || (i.section === OTHER ? autoSection(i.name) : i.section);
+      }
       close();
       recipeForm(null, { imported: result.recipe, notes: result.notes, practice: d.practice });
     };
@@ -595,9 +687,16 @@ function settingsView() {
       customSections: state.customSections.filter((s) => s !== name),
       items: state.items.map(move),
       recipes: state.recipes.map((r) => ({ ...r, ingredients: r.ingredients.map(move) })),
-      lastSection: state.lastSection === name ? OTHER : state.lastSection,
+      mySections: Object.fromEntries(Object.entries(state.mySections).filter(([, s]) => s !== name)),
     }, `${name} removed. Its items moved to Other.`, true);
   };
+  const forget = (key) => {
+    const rest = { ...state.mySections };
+    delete rest[key];
+    commit({ mySections: rest }, 'Saved section removed', true);
+  };
+  const saved = Object.entries(state.mySections).map(([key, s]) => [key, s, state.history.find((n) => nameKey(n) === key) || key])
+    .sort((a, b) => a[2].localeCompare(b[2]));
   const mine = Object.keys(state.myPrices).length;
   return [
     h('div', { class: 'head' }, h('h1', {}, 'Settings')),
@@ -606,6 +705,11 @@ function settingsView() {
       ? h('ul', { class: 'plainlist' }, state.customSections.map((s) => h('li', {}, h('span', {}, s), button('Remove', () => removeSection(s), 'plain danger', { 'aria-label': `Remove ${s}` }))))
       : h('p', { class: 'soft' }, 'You haven\'t added any. The built-in sections are always available.'),
     button('Add section', () => askSection(() => render())),
+    h('h3', {}, 'Items you moved'),
+    saved.length
+      ? h('ul', { class: 'plainlist' }, saved.map(([key, s, label]) => h('li', {}, h('span', {}, label, h('small', { class: 'soft' }, ` always in ${s}`)),
+        button('Reset', () => forget(key), 'plain danger', { 'aria-label': `Reset section for ${label}` }))))
+      : h('p', { class: 'soft' }, 'Items are put in a section for you. To change one, tap the item in your list and choose another section.'),
     h('h3', {}, 'Prices'),
     h('p', { class: 'soft' }, `${pricesUpdated ? `Built-in prices are from ${niceDate(pricesUpdated)}.` : 'Built-in prices are not available yet.'} They are rough estimates of Australian supermarket prices, not live ones. You have set ${mine} of your own. Tap a price in your list to change it.`),
     h('h3', {}, 'Help'),
@@ -623,6 +727,7 @@ function render() {
   $('view').replaceChildren(...VIEWS[tab]().flat().filter(Boolean));
   $('tabs').replaceChildren(...Object.keys(VIEWS).map((t) => button(t, () => {
     tab = t;
+    justAdded = null;
     hideToast();
     render();
     scrollTo(0, 0);

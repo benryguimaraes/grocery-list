@@ -1,11 +1,11 @@
 // Saving and loading. Everything stays on this device.
-import { UNITS, OTHER, newId, priceProblem } from './logic.js';
+import { UNITS, OTHER, newId, priceProblem, remember } from './logic.js';
 
 const KEY = 'grocery-list:data';
 
 export const emptyState = () => ({
   items: [], recipes: [], customSections: [], myPrices: {},
-  lastSection: 'Fruit', tutorialDone: false, draft: null,
+  mySections: {}, history: [], tutorialDone: false, draft: null,
 });
 
 const text = (v) => (typeof v === 'string' ? v : '');
@@ -30,7 +30,10 @@ export function tidy(raw) {
   }));
   s.customSections = [...new Set(list(raw.customSections).filter((c) => text(c).trim()))];
   for (const [k, p] of Object.entries(raw.myPrices || {})) if (!priceProblem(p)) s.myPrices[k] = p;
-  s.lastSection = text(raw.lastSection) || s.lastSection;
+  for (const [k, v] of Object.entries(raw.mySections || {})) if (text(v)) s.mySections[k] = v;
+  // Before there was a history, start it from what is already saved.
+  s.history = Array.isArray(raw.history) ? raw.history.filter((n) => text(n).trim())
+    : remember([], [...s.items, ...s.recipes.flatMap((r) => r.ingredients)].map((i) => i.name));
   s.tutorialDone = raw.tutorialDone === true;
   if (raw.draft && typeof raw.draft === 'object') {
     s.draft = {
