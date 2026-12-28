@@ -164,3 +164,19 @@ test('older saved data gains a history and keeps its items', () => {
   const s = tidy({ items: [{ name: 'Milk', qty: 1, unit: '', section: 'Dairy' }], recipes: [], lastSection: 'Fruit' });
   assert.deepEqual([s.items[0].section, s.history, s.mySections], ['Dairy', ['Milk'], {}]);
 });
+
+test('knows brand names and other listed products', () => {
+  for (const [name, want] of Object.entries({
+    'Tim Tams': 'Snacks', coke: 'Snacks', Nutella: 'Pantry', camembert: 'Dairy', 'Chicken nuggets': 'Frozen', 'Coffee pods': 'Pantry',
+    'Huggies nappies size 4': 'Personal Care', 'OMO laundry liquid': 'Household', 'Sirena tuna': 'Tinned', 'Lamb bones': 'Meat',
+  })) {
+    assert.equal(section(name), want, name);
+    assert.ok(L.estimateCost({ qty: null, unit: '' }, L.findPrice(name, index)) > 0, name);
+  }
+  // Two packets, not two biscuits or two nappies.
+  for (const name of ['Tim Tams', 'Nappies', 'Coffee capsules']) {
+    const p = L.findPrice(name, index);
+    assert.equal(L.estimateCost({ qty: 2, unit: '' }, p), 2 * p.price, name);
+  }
+  assert.equal(L.suggest('milk', index)[0].name, 'Milk'); // plain items before brands
+});

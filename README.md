@@ -29,10 +29,10 @@ Prices with a web source come from the staple pages of [Weekly Shop](https://wee
 
 ### Updating prices
 
-1. Look only at items whose `source` is a web address, and open that page. Wait a second or two between pages, and stop if the site's `robots.txt` no longer allows `/prices/`.
-2. In the table "Exact packs and a common unit basis", take the Coles and Woolworths products with the same pack size (or the per-kg price for loose items; `Garlic` is per 60 g bulb; for `Milk`, use the 2 L fresh milk table). Skip Aldi.
+1. Look only at items whose `source` is a web address, and open that page. Wait a second or two between pages, and stop if the site's `robots.txt` no longer allows `/prices/` or `/cheapest/`. Skip items whose source is a `/specials/` page: that list changes weekly, so they can't be checked again there.
+2. In the table "Exact packs and a common unit basis", take the Coles and Woolworths products with the same pack size (or the per-kg price for loose items; `Garlic` is per 60 g bulb; for `Milk`, use the 2 L fresh milk table). Skip Aldi. For a brand-name item, match the brand, product and pack size; on `/cheapest/` pages, find it by name. If it is no longer listed, leave it alone.
 3. Use the regular price, never a special. If a product is on special, use its "recorded regular" price or the latest non-special price in the page's history. Skip prices last checked more than 60 days ago.
-4. The new price is the average of the two stores, or the one that is available, rounded to 5 cents.
+4. The new price is the average of the two stores, or the one that is available, rounded to 5 cents. For a brand-name item, if one store is at least 20% cheaper than the other, that is probably a special the site has not marked: use the higher price.
 5. Change it only if it moved by more than 5% and at most 50%. Leave larger moves alone and report them.
 6. Change only `price` and `checked` (the date the site checked it), plus the file's `updated` date. If nothing moved, change nothing.
 
