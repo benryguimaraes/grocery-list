@@ -101,6 +101,27 @@ export function groupItems(items, custom = []) {
 export const scaleRecipe = (recipe, serves) =>
   recipe.ingredients.map((i) => ({ ...i, qty: scaleQty(i.qty, recipe.serves, serves) }));
 
+/**
+ * A recipe and the recipes linked to it, scaled. The first part is the recipe itself.
+ * `path` holds the ids leading to a part. A recipe is never followed into itself.
+ */
+export function recipeParts(recipe, serves, recipes, path = []) {
+  const here = [...path, recipe.id];
+  const linked = (recipe.uses || []).flatMap((u) => {
+    const r = recipes.find((x) => x.id === u.id);
+    return r && !here.includes(r.id) ? recipeParts(r, scaleQty(u.serves, recipe.serves, serves), recipes, here) : [];
+  });
+  return [{ recipe, serves, path: here, ingredients: scaleRecipe(recipe, serves) }, ...linked];
+}
+
+/** Recipes that can be linked to recipe `id` without going round in a circle. */
+export const linkableRecipes = (id, recipes) =>
+  recipes.filter((r) => !id || !recipeParts(r, 1, recipes).some((p) => p.recipe.id === id));
+
+/** Removes a recipe and every link to it. */
+export const removeRecipe = (id, recipes) => recipes.filter((r) => r.id !== id)
+  .map((r) => (r.uses?.some((u) => u.id === id) ? { ...r, uses: r.uses.filter((u) => u.id !== id) } : r));
+
 // ---------- Prices ----------
 
 const ML = { ml: 1, L: 1000, cups: 250, tsp: 5, tbs: 20 }; // Australian measures

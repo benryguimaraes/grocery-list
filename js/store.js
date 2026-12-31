@@ -26,8 +26,13 @@ export function tidy(raw) {
   s.recipes = list(raw.recipes).filter((r) => r && text(r.name).trim() && qty(r.serves)).map((r) => ({
     id: text(r.id) || newId(), name: text(r.name).trim(), serves: r.serves,
     ingredients: list(r.ingredients).filter((i) => i && text(i.name).trim()).map(line),
+    uses: list(r.uses).filter((u) => u && text(u.id) && qty(u.serves)).map((u) => ({ id: u.id, serves: u.serves })),
     ratio: text(r.ratio), steps: text(r.steps), link: text(r.link), photoId: text(r.photoId),
   }));
+  // Links to recipes that no longer exist are dropped, and so are repeats.
+  for (const r of s.recipes) {
+    r.uses = r.uses.filter((u, i, all) => s.recipes.some((x) => x.id === u.id) && all.findIndex((x) => x.id === u.id) === i);
+  }
   s.customSections = [...new Set(list(raw.customSections).filter((c) => text(c).trim()))];
   for (const [k, p] of Object.entries(raw.myPrices || {})) if (!priceProblem(p)) s.myPrices[k] = p;
   for (const [k, v] of Object.entries(raw.mySections || {})) if (text(v)) s.mySections[k] = v;

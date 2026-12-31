@@ -180,3 +180,28 @@ test('knows brand names and other listed products', () => {
   }
   assert.equal(L.suggest('milk', index)[0].name, 'Milk'); // plain items before brands
 });
+
+const sauce = { id: 's', name: 'Sauce', serves: 4, ingredients: [{ name: 'Milk', qty: 400, unit: 'ml', section: 'Dairy' }], uses: [{ id: 'k', serves: 2 }] };
+const stock = { id: 'k', name: 'Stock', serves: 8, ingredients: [{ name: 'Celery', qty: 4, unit: '', section: 'Veg' }] };
+const dish = { id: 'd', name: 'Lasagne', serves: 4, ingredients: [{ name: 'Beef mince', qty: 500, unit: 'g', section: 'Meat' }], uses: [{ id: 's', serves: 2 }] };
+
+test('scales linked recipes, including links inside them', () => {
+  const parts = L.recipeParts(dish, 2, [sauce, stock, dish]);
+  assert.deepEqual(parts.map((p) => [p.recipe.name, p.serves, p.ingredients[0].qty]), [['Lasagne', 2, 250], ['Sauce', 1, 100], ['Stock', 0.5, 0.25]]);
+  assert.deepEqual(parts[2].path, ['d', 's', 'k']);
+});
+
+test('links cannot go in a circle', () => {
+  const all = [sauce, stock, dish];
+  const ids = (id) => L.linkableRecipes(id, all).map((r) => r.id);
+  assert.deepEqual([ids('k'), ids('s'), ids('d'), ids(undefined)], [[], ['k'], ['s', 'k'], ['s', 'k', 'd']]);
+  const loop = [{ ...stock, uses: [{ id: 's', serves: 1 }] }, sauce];
+  assert.equal(L.recipeParts(sauce, 4, loop).length, 2); // damaged data still ends
+});
+
+test('deleting a recipe removes links to it, and saved links are checked', () => {
+  assert.deepEqual(L.removeRecipe('s', [sauce, stock, dish]).map((r) => [r.id, r.uses || []]), [['k', []], ['d', []]]);
+  const s = tidy({ recipes: [{ ...dish, uses: [{ id: 's', serves: 2 }, { id: 's', serves: 3 }, { id: 'gone', serves: 1 }, { id: 's', serves: 'x' }, null] }, sauce] });
+  assert.deepEqual(s.recipes.map((r) => r.uses), [[{ id: 's', serves: 2 }], []]);
+  assert.deepEqual(tidy({ recipes: [{ name: 'Old', serves: 2, ingredients: [] }] }).recipes[0].uses, []);
+});

@@ -1,7 +1,8 @@
 // Screens and interaction. All user and pasted text goes in as text, never as HTML.
 import {
   UNITS, OTHER, allSections, newId, nameKey, plainKey, parseQty, formatNumber, formatQty, formatMoney,
-  addToList, groupItems, scaleRecipe, indexPrices, findPrice, estimateCost, estimateTotal, priceFileProblems,
+  addToList, groupItems, indexPrices, findPrice, estimateCost, estimateTotal, priceFileProblems,
+  recipeParts, linkableRecipes, removeRecipe,
   sectionFor, savedSection, builtInSection, suggest, remember,
 } from './logic.js';
 import { load, save, getPhoto, savePhoto, shrinkPhoto, dropUnusedPhotos } from './store.js';
@@ -377,7 +378,7 @@ function recipesView() {
     h('div', { class: 'head' }, h('h1', {}, 'Recipes')),
     h('div', { class: 'row' }, button('Import with Claude', () => openImport(), 'main'), button('Type it in', () => recipeForm())),
     h('div', { class: 'cards section' }, sorted.length
-      ? sorted.map((r) => button([h('strong', {}, r.name), h('span', { class: 'soft' }, `Serves ${formatNumber(r.serves)} · ${r.ingredients.length} ingredient${r.ingredients.length === 1 ? '' : 's'}`)], () => showRecipe(r.id), 'card'))
+      ? sorted.map((r) => button([h('strong', {}, r.name), h('span', { class: 'soft' }, `Serves ${formatNumber(r.serves)} · ${r.ingredients.length} ingredient${r.ingredients.length === 1 ? '' : 's'}${r.uses?.length ? ` · ${r.uses.length} linked` : ''}`)], () => showRecipe(r.id), 'card'))
       : h('p', { class: 'empty' }, 'No recipes yet. Import one or type it in, then add its ingredients to your list for any number of serves.')),
   ];
 }
@@ -395,22 +396,29 @@ function photoImage(id) {
   return img;
 }
 
+const servesText = (n) => `${formatNumber(n)} serve${n === 1 ? '' : 's'}`;
+const closeAll = () => document.querySelectorAll('dialog').forEach((d) => d.close());
 const amountRow = (i) => h('li', {}, h('span', {}, i.name), h('span', { class: 'amount' }, formatQty(i.qty, i.unit)));
 
 function showRecipe(id) {
   const r = state.recipes.find((x) => x.id === id);
   if (!r) return;
+  const linked = (r.uses || []).map((u) => ({ ...u, recipe: state.recipes.find((x) => x.id === u.id) })).filter((u) => u.recipe);
+  // A linked recipe opens on top, so closing it comes back here. Anything that changes data closes both.
   sheet((close) => [
     sheetHead(r.name, close),
     photoImage(r.photoId),
-    h('div', { class: 'row' }, button('Add to list', () => { close(); addRecipe(r); }, 'main'), button('Edit', () => { close(); recipeForm(r); })),
-    h('div', {}, h('h3', {}, `Ingredients for ${formatNumber(r.serves)} serve${r.serves === 1 ? '' : 's'}`), h('ul', { class: 'plainlist' }, r.ingredients.map(amountRow))),
+    h('div', { class: 'row' }, button('Add to list', () => { closeAll(); addRecipe(r); }, 'main'), button('Edit', () => { closeAll(); recipeForm(r); })),
+    h('div', {}, h('h3', {}, `Ingredients for ${servesText(r.serves)}`), h('ul', { class: 'plainlist' }, r.ingredients.map(amountRow))),
+    linked.length > 0 && h('div', {}, h('h3', {}, 'Linked recipes'), h('div', { class: 'cards' }, linked.map((u) =>
+      button([h('strong', {}, u.recipe.name), h('span', { class: 'soft' }, `Uses ${servesText(u.serves)}`)], () => showRecipe(u.id), 'card')))),
     r.ratio && h('div', {}, h('h3', {}, 'Ratio'), h('p', { class: 'pre' }, r.ratio)),
     r.steps && h('div', {}, h('h3', {}, 'Steps'), h('p', { class: 'pre' }, r.steps)),
     r.link && h('p', {}, h('a', { href: r.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open recipe web page')),
     button('Delete recipe', () => {
-      close();
-      commit({ recipes: state.recipes.filter((x) => x.id !== id) }, `${r.name} deleted`, true);
+      const users = state.recipes.filter((x) => x.uses?.some((u) => u.id === id)).map((x) => x.name);
+      closeAll();
+      commit({ recipes: removeRecipe(id, state.recipes) }, `${r.name} deleted${users.length ? ` and unlinked from ${users.join(', ')}` : ''}`, true);
     }, 'danger'),
   ], { full: true });
 }
@@ -419,12 +427,19 @@ function addRecipe(r) {
   sheet((close) => {
     const serves = h('input', { type: 'text', inputMode: 'decimal', value: formatNumber(r.serves), 'aria-label': 'Serves to make', autocomplete: 'off' });
     // Tap water isn't something to buy.
-    const wanted = r.ingredients.map((i) => !['water', 'tap water', 'warm water', 'hot water', 'cold water', 'boiling water'].includes(nameKey(i.name)));
+    const water = ['water', 'tap water', 'warm water', 'hot water', 'cold water', 'boiling water'];
+    const parts = (n) => recipeParts(r, n, state.recipes);
+    const all = parts(r.serves);
+    // Nor is a sauce whose own ingredients are being added.
+    const made = all.slice(1).map((p) => plainKey(p.recipe.name));
+    const wanted = all.map((p) => p.ingredients.map((i) => !water.includes(nameKey(i.name)) && !made.includes(plainKey(i.name))));
+    const initial = wanted.map((w) => [...w]);
+    const under = (k) => all.map((p, j) => j).filter((j) => all[k].path.every((id, d) => all[j].path[d] === id));
     const list = h('ul', { class: 'plainlist' });
     const error = h('p', { class: 'error', role: 'alert' });
     const go = h('button', { type: 'button', class: 'main' });
     const count = () => {
-      const n = wanted.filter(Boolean).length;
+      const n = wanted.flat().filter(Boolean).length;
       go.textContent = n ? `Add ${n} item${n === 1 ? '' : 's'} to list` : 'Nothing ticked';
       go.disabled = !n || !!error.textContent;
     };
@@ -432,9 +447,17 @@ function addRecipe(r) {
       const n = readQty(serves, r.serves);
       error.textContent = n ? '' : 'Enter how many serves to make.';
       if (n) {
-        list.replaceChildren(...scaleRecipe(r, n).map((i, k) => h('li', {}, h('label', { class: 'check' },
-          h('input', { type: 'checkbox', checked: wanted[k], onchange: (e) => { wanted[k] = e.target.checked; count(); } }),
-          h('span', {}, i.name), h('b', { class: 'amount' }, formatQty(i.qty, i.unit))))));
+        list.replaceChildren(...parts(n).flatMap((p, j) => [
+          j > 0 && h('li', { class: 'part' }, h('label', { class: 'check' },
+            h('input', { type: 'checkbox', checked: under(j).some((x) => wanted[x].some(Boolean)), onchange: (e) => {
+              for (const x of under(j)) wanted[x] = initial[x].map((on) => e.target.checked && on);
+              draw();
+            } }),
+            h('span', {}, h('strong', {}, p.recipe.name)), h('b', { class: 'amount' }, servesText(p.serves)))),
+          ...p.ingredients.map((i, k) => h('li', { class: j > 0 ? 'inner' : '' }, h('label', { class: 'check' },
+            h('input', { type: 'checkbox', checked: wanted[j][k], onchange: (e) => { wanted[j][k] = e.target.checked; draw(); } }),
+            h('span', {}, i.name), h('b', { class: 'amount' }, formatQty(i.qty, i.unit))))),
+        ].filter(Boolean)));
       }
       count();
     };
@@ -445,7 +468,7 @@ function addRecipe(r) {
     };
     serves.addEventListener('input', draw);
     go.addEventListener('click', () => {
-      const chosen = scaleRecipe(r, readQty(serves, r.serves)).filter((_, k) => wanted[k])
+      const chosen = parts(readQty(serves, r.serves)).flatMap((p, j) => p.ingredients.filter((_, k) => wanted[j][k]))
         .map((i) => ({ ...i, section: savedSection(i.name, state.mySections) || i.section }));
       close();
       tab = 'List';
@@ -454,7 +477,7 @@ function addRecipe(r) {
     });
     draw();
     return [sheetHead(`Add ${r.name}`, close, 'Cancel'),
-      h('p', { class: 'soft' }, `The recipe serves ${formatNumber(r.serves)}. Untick anything you already have.`),
+      h('p', { class: 'soft' }, `The recipe serves ${formatNumber(r.serves)}. Untick anything you already have.${all.length > 1 ? ' Untick a linked recipe to leave all of it out.' : ''}`),
       field('Serves to make', h('div', { class: 'stepper' },
         button('−', () => nudge(-1), '', { 'aria-label': 'Fewer serves' }), serves, button('+', () => nudge(1), '', { 'aria-label': 'More serves' }))),
       error, list, go];
@@ -498,6 +521,41 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
     };
     r.ingredients.forEach((i) => addRow(i));
     if (!rows.length) addRow();
+
+    let links = [];
+    const linkList = h('div', {});
+    const choices = linkableRecipes(existing?.id, state.recipes).sort((a, b) => a.name.localeCompare(b.name));
+    const picker = h('select', { 'aria-label': 'Link a recipe', onchange: () => {
+      const other = choices.find((x) => x.id === picker.value);
+      if (other) addLink(other, readQty(serves, r.serves) || other.serves, true);
+    } });
+    const drawPicker = () => {
+      const left = choices.filter((x) => !links.some((l) => l.id === x.id));
+      picker.replaceChildren(h('option', { value: '' }, 'Link a recipe…'), ...left.map((x) => h('option', { value: x.id }, x.name)));
+      picker.value = '';
+      picker.hidden = !left.length;
+    };
+    const addLink = (other, amount, follow = false) => {
+      const row = { id: other.id, name: other.name, original: amount, follow, qty: qtyInput(amount) };
+      row.qty.setAttribute('aria-label', `Serves of ${other.name} used`);
+      row.qty.addEventListener('input', () => { row.follow = false; });
+      row.el = h('div', { class: 'ing linked' }, h('div', { class: 'name' }, h('strong', {}, other.name),
+        button('×', () => { links = links.filter((x) => x !== row); row.el.remove(); drawPicker(); }, 'del', { 'aria-label': `Unlink ${other.name}` })),
+      h('label', { class: 'uses' }, h('span', {}, `Serves used (it makes ${formatNumber(other.serves)})`), row.qty));
+      links.push(row);
+      linkList.append(row.el);
+      drawPicker();
+    };
+    // Until its amount is changed, a new link uses as many serves as this recipe makes.
+    serves.addEventListener('input', () => {
+      const n = readQty(serves, r.serves);
+      for (const l of links) if (l.follow && n) { l.original = n; l.qty.value = formatNumber(n); }
+    });
+    for (const u of r.uses || []) {
+      const other = state.recipes.find((x) => x.id === u.id);
+      if (other) addLink(other, u.serves);
+    }
+    drawPicker();
 
     const picture = h('div', {});
     const removePhoto = button('Remove photo', () => { photoId = ''; newPhoto = null; drawPhoto(); }, 'plain danger');
@@ -543,7 +601,13 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
         ingredients.push({ name: row.name.value.trim(), qty: amount, unit: row.unit.value, section: row.section.value });
         if (row.chosen && row.section.value !== autoSection(row.name.value)) mySections[nameKey(row.name.value)] = row.section.value;
       }
-      if (!ingredients.length) return fail('Add at least one ingredient.', rows[0]?.name);
+      const uses = [];
+      for (const l of links) {
+        const amount = readQty(l.qty, l.original);
+        if (!amount) return fail(`Enter how many serves of ${l.name} this recipe uses.`, l.qty);
+        uses.push({ id: l.id, serves: amount });
+      }
+      if (!ingredients.length && !uses.length) return fail('Add at least one ingredient.', rows[0]?.name);
       const web = safeLink(link.value);
       if (link.value.trim() && !web) return fail('Enter the full web address, starting with https://', link);
       saved = true;
@@ -553,7 +617,7 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
           return fail('The photo could not be saved. Remove it, or free up space on your phone.');
         }
       }
-      const recipe = { id: existing?.id || newId(), name: name.value.trim(), serves: n, ingredients, ratio: ratio.value.trim(), steps: steps.value.trim(), link: web, photoId };
+      const recipe = { id: existing?.id || newId(), name: name.value.trim(), serves: n, ingredients, uses, ratio: ratio.value.trim(), steps: steps.value.trim(), link: web, photoId };
       close();
       tab = 'Recipes';
       commit({
@@ -571,6 +635,11 @@ function recipeForm(existing, { imported, notes = [], practice = false } = {}) {
       h('form', { class: 'stack', noValidate: true, onsubmit: submit },
         h('div', { class: 'row' }, field('Name', name), h('div', { class: 'fixed serves' }, field('Serves', serves))),
         h('h3', {}, 'Ingredients'), h('p', { class: 'soft' }, 'Sections fill in by themselves. If you change one, the app remembers it.'), list, button('Add ingredient', () => addRow({}, true)),
+        h('h3', {}, 'Linked recipes (optional)'),
+        h('p', { class: 'soft' }, choices.length
+          ? 'Link a sauce or side you have saved. Its ingredients are added to your list too, so you don\'t need to enter them above.'
+          : 'Save a sauce or side as its own recipe first. Then you can link it here.'),
+        linkList, picker,
         field('Ratio (optional)', ratio), field('Cooking steps (optional)', steps), field('Web link (optional)', link),
         h('div', {}, field('Photo (optional)', file), picture, removePhoto),
         error, h('button', { class: 'main' }, practice ? 'Keep sample recipe' : 'Save recipe')),

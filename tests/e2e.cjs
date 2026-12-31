@@ -237,6 +237,77 @@ const server = http.createServer((req, res) => {
     await btn('Cancel').click();
   });
 
+  await step('link a sauce to a recipe', async () => {
+    const before = await page.evaluate(() => localStorage.getItem('grocery-list:data'));
+    const ingredient = async (name, qty, unit) => {
+      const row = page.locator('.ing:not(.linked)').last();
+      await row.getByLabel('Ingredient', { exact: true }).fill(name);
+      await row.getByLabel('Quantity').fill(qty);
+      await row.getByLabel('Unit').selectOption(unit);
+    };
+    await btn('Type it in').click();
+    await page.getByLabel('Name', { exact: true }).fill('White sauce');
+    await page.getByLabel('Serves', { exact: true }).fill('4');
+    await ingredient('Cream', '400', 'ml');
+    await btn('Save recipe').click();
+
+    await btn('Type it in').click();
+    await page.getByLabel('Name', { exact: true }).fill('Creamy pasta');
+    await ingredient('Pasta', '200', 'g');
+    await btn('Add ingredient').click();
+    await ingredient('White sauce', '1', 'cups');
+    await page.getByLabel('Link a recipe').selectOption({ label: 'White sauce' });
+    await page.getByLabel('Serves', { exact: true }).fill('2'); // the new link follows
+    assert.equal(await page.getByLabel('Serves of White sauce used').inputValue(), '2');
+    await page.getByLabel('Serves of White sauce used').scrollIntoViewIfNeeded();
+    await shot('10-link-form');
+    await page.getByLabel('Serves of White sauce used').fill('0');
+    await btn('Save recipe').click();
+    await page.getByText('Enter how many serves of White sauce this recipe uses.').waitFor();
+    await page.getByLabel('Serves of White sauce used').fill('2');
+    await btn('Save recipe').click();
+    await page.getByText('2 ingredients · 1 linked').waitFor();
+    await page.reload();
+
+    // Open the sauce from the dish, then come back.
+    await tab('Recipes');
+    await page.locator('.card', { hasText: 'Creamy pasta' }).click();
+    await shot('11-link-recipe');
+    await page.locator('dialog .card', { hasText: 'White sauce' }).click();
+    await page.getByText('400 ml').waitFor();
+    await page.locator('dialog').last().getByRole('button', { name: 'Close' }).click();
+    assert.equal(await page.locator('dialog[open]').count(), 1);
+
+    await btn('Add to list').click();
+    await btn('Fewer serves').click();
+    const box = (name) => page.getByRole('checkbox', { name });
+    await page.getByText('100 ml').waitFor(); // 1 serve of the dish needs 1 serve of the sauce
+    assert.equal(await box(/^White sauce\s*0.5 cup/).isChecked(), false); // made, not bought
+    await shot('12-link-add');
+    await box(/^White sauce\s*1 serve/).uncheck();
+    assert.equal(await box(/^Cream\s*100/).isChecked(), false);
+    await btn('Add 1 item to list').waitFor();
+    await box(/^White sauce\s*1 serve/).check();
+    await btn('Add 2 items to list').click();
+    const all = await names();
+    for (const n of ['Pasta|100 g', 'Cream|100 ml']) assert.ok(all.includes(n), n + ' in ' + all);
+
+    // The sauce can't link back to the dish. Deleting it unlinks it, and Undo restores both.
+    await tab('Recipes');
+    await page.locator('.card', { hasText: 'White sauce' }).click();
+    await btn('Edit').click();
+    assert.ok(!(await page.getByLabel('Link a recipe').locator('option').allTextContents()).includes('Creamy pasta'));
+    await btn('Cancel').click();
+    await page.locator('.card', { hasText: 'White sauce' }).click();
+    await btn('Delete recipe').click();
+    await page.getByText('White sauce deleted and unlinked from Creamy pasta').waitFor();
+    assert.equal(await page.getByText('1 linked').count(), 0);
+    await btn('Undo').click();
+    await page.getByText('1 linked').waitFor();
+    await page.evaluate((d) => localStorage.setItem('grocery-list:data', d), before);
+    await page.reload();
+  });
+
   await step('removing a section moves its items to Other', async () => {
     await tab('Settings');
     await shot('9-settings');

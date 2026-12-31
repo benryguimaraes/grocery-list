@@ -132,3 +132,10 @@ body.locked { overflow: hidden; }
 .suggest li + li { border-top: 1px solid var(--line); }
 .suggest li[aria-selected=true], .suggest li:active { background: var(--accent-soft); }
 .suggest small { color: var(--soft); font-size: 14px; }
+.linked .name { align-items: center; justify-content: space-between; }
+.linked .name strong { overflow-wrap: anywhere; }
+.linked .uses { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.linked .uses span { margin: 0; }
+.linked .uses input { width: 90px; flex: none; }
+.plainlist .part { margin-top: 10px; }
+.plainlist .inner { padding-left: 24px; }
