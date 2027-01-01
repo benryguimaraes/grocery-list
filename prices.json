@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28",
+  "updated": "2027-01-01",
   "items": [
     {"name": "Apples", "aliases": ["pink lady apple", "granny smith apple"], "section": "Fruit", "price": 4.5, "sold": "kg", "eachG": 170, "source": "estimate", "checked": "2026-12-27"},
     {"name": "Bananas", "section": "Fruit", "price": 3.5, "sold": "kg", "eachG": 170, "source": "https://weeklyshop.au/prices/banana", "checked": "2026-12-23"},
@@ -304,7 +304,7 @@
     {"name": "Beef bones", "section": "Meat", "price": 7.5, "sold": "kg", "eachG": 1000, "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
     {"name": "Lamb bones", "section": "Meat", "price": 6.0, "sold": "kg", "eachG": 1000, "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
     {"name": "Chicken feet", "section": "Meat", "price": 4.6, "sold": "kg", "eachG": 1000, "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
-    {"name": "Pork leg roast", "section": "Meat", "price": 7.5, "sold": "kg", "eachG": 2500, "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
+    {"name": "Pork leg roast", "section": "Meat", "price": 10.5, "sold": "kg", "eachG": 2500, "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-30"},
     {"name": "Free range whole chicken", "section": "Meat", "price": 6.5, "sold": "kg", "eachG": 1600, "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
     {"name": "Chicken livers", "section": "Meat", "price": 4.0, "sold": "pack", "packQty": 500, "packUnit": "g", "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
     {"name": "Chicken giblets", "section": "Meat", "price": 4.0, "sold": "pack", "packQty": 500, "packUnit": "g", "source": "https://weeklyshop.au/cheapest/meat", "checked": "2026-12-23"},
